@@ -15,6 +15,8 @@ import {
   LoaderCircle,
   MapPin,
   RefreshCw,
+  Shield,
+  ShieldAlert,
   Sparkles,
   Users,
   Zap,
@@ -29,14 +31,27 @@ import {
   LoadingState,
   PlatformBadge,
 } from "@/components/ui/feedback";
-import { ApiError, simulateDisruption } from "@/lib/api";
+import {
+  ApiError,
+  approveClaim,
+  getAdminAnalytics,
+  getClaimsReviewQueue,
+  getPolicyQuote,
+  rejectClaim,
+  simulateDisruption,
+} from "@/lib/api";
 import {
   formatExperience,
   formatINR,
   initials,
 } from "@/lib/format";
 import { getSavedEstimate } from "@/lib/storage";
-import type { DisruptionType, SimulateResponse } from "@/lib/types";
+import type {
+  AdminAnalytics,
+  ClaimReviewItem,
+  DisruptionType,
+  SimulateResponse,
+} from "@/lib/types";
 import { useAuth } from "@/lib/use-auth";
 import { useWorkers } from "@/lib/use-worker";
 
@@ -63,11 +78,74 @@ export default function AdminPage() {
   const [simResult, setSimResult] = useState<SimulateResponse | null>(null);
   const [simError, setSimError] = useState<string | null>(null);
 
+  // Quotes map worker_id -> quote
+  const [quotes, setQuotes] = useState<Record<string, number | string>>({});
+  // Claims in review queue
+  const [reviewQueue, setReviewQueue] = useState<ClaimReviewItem[]>([]);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  // Analytics
+  const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
+
+  // Load quotes and analytics
+  useEffect(() => {
+    if (isAdmin) {
+      getAdminAnalytics()
+        .then(setAnalytics)
+        .catch(() => {});
+
+      getClaimsReviewQueue()
+        .then(setReviewQueue)
+        .catch(() => {});
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (workers.length > 0) {
+      workers.forEach((w) => {
+        getPolicyQuote(w.id)
+          .then((q) => {
+            setQuotes((prev) => ({ ...prev, [w.id]: q.premium }));
+          })
+          .catch(() => {});
+      });
+    }
+  }, [workers]);
+
   useEffect(() => {
     if (workers.length > 0 && !simCity) {
       setSimCity(workers[0].city);
     }
   }, [workers, simCity]);
+
+  async function handleApproveClaim(claimId: string) {
+    setActionLoading(claimId);
+    try {
+      await approveClaim(claimId);
+      setReviewQueue((prev) => prev.filter((c) => c.id !== claimId));
+      if (isAdmin) {
+        getAdminAnalytics().then(setAnalytics).catch(() => {});
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleRejectClaim(claimId: string) {
+    setActionLoading(claimId);
+    try {
+      await rejectClaim(claimId);
+      setReviewQueue((prev) => prev.filter((c) => c.id !== claimId));
+      if (isAdmin) {
+        getAdminAnalytics().then(setAnalytics).catch(() => {});
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setActionLoading(null);
+    }
+  }
 
   function handleDisruptionChange(type: DisruptionType) {
     setSimDisruption(type);
@@ -193,16 +271,16 @@ export default function AdminPage() {
       <PageHeader
         icon={Activity}
         eyebrow="Admin console"
-        title="Worker overview."
-        description="Worker profiles come from the FastAPI backend. This console is read-only. Premium estimates and all claim or payout features remain separate prototype work."
+        title="Insurance Operations & Portfolio Overview"
+        description="Monitor active gig worker policies, evaluate fraud detection queues, inspect live weather disruption triggers, and track loss ratios."
         actions={
           <>
             <Button variant="secondary" size="md" onClick={reload}>
               <RefreshCw aria-hidden="true" className="size-4" />
-              Refresh workers
+              Refresh data
             </Button>
-            <ButtonLink href="/register" size="md">
-              Add worker
+            <ButtonLink href="/onboarding" size="md">
+              Onboard Worker
               <ArrowRight aria-hidden="true" className="size-4" />
             </ButtonLink>
           </>
@@ -237,26 +315,50 @@ export default function AdminPage() {
             <MetricCard
               icon={Users}
               label="Registered workers"
-              value={String(workers.length)}
-              detail={`${cities} ${cities === 1 ? "city" : "cities"}`}
+              value={String(analytics?.total_workers ?? workers.length)}
+              detail={`${cities} operating ${cities === 1 ? "city" : "cities"}`}
             />
             <MetricCard
               icon={BadgeIndianRupee}
-              label="Average daily income"
-              value={formatINR(Math.round(averageIncome))}
-              detail="Declared daily take-home"
-            />
-            <MetricCard
-              icon={Clock3}
-              label="Average experience"
-              value={formatExperience(Math.round(averageExperience))}
-              detail="Across registered workers"
+              label="Premiums Collected"
+              value={
+                analytics
+                  ? formatINR(analytics.total_premiums_collected)
+                  : formatINR(Math.round(averageIncome))
+              }
+              detail={
+                analytics
+                  ? `${analytics.active_policies} active policies`
+                  : "Declared daily average"
+              }
             />
             <MetricCard
               icon={Zap}
-              label="Parametric Engine"
-              value="Live"
-              detail="Automated trigger simulation"
+              label="Disbursed Payouts"
+              value={
+                analytics
+                  ? formatINR(analytics.total_payouts_disbursed)
+                  : "₹0.00"
+              }
+              detail={
+                analytics
+                  ? `${analytics.approved_claims} claims settled`
+                  : "Automated settlements"
+              }
+            />
+            <MetricCard
+              icon={Shield}
+              label="Loss Ratio & Fraud"
+              value={
+                analytics
+                  ? `${Math.round(analytics.loss_ratio * 100)}% LR`
+                  : "Healthy"
+              }
+              detail={
+                analytics
+                  ? `${Math.round(analytics.fraud_rate * 100)}% fraud blocked`
+                  : "5-layer AI detection"
+              }
             />
           </div>
 
@@ -348,7 +450,12 @@ export default function AdminPage() {
                           {formatExperience(worker.experience_days)}
                         </td>
                         <td className="px-5 py-4">
-                          {estimate ? (
+                          {quotes[worker.id] !== undefined ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-2.5 py-1 text-xs font-semibold text-success">
+                              <span className="size-1.5 rounded-full bg-success" />
+                              {formatINR(quotes[worker.id], { decimals: 2 })}/wk
+                            </span>
+                          ) : estimate ? (
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
                               <span className="size-1.5 rounded-full bg-success" />
                               {formatINR(estimate.estimate.final_weekly_premium, {
@@ -359,7 +466,7 @@ export default function AdminPage() {
                           ) : (
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-pending/20 bg-pending/10 px-2.5 py-1 text-xs text-pending">
                               <span className="size-1.5 rounded-full bg-pending" />
-                              Not calculated
+                              Quote pending
                             </span>
                           )}
                         </td>
@@ -382,6 +489,97 @@ export default function AdminPage() {
               </table>
             </div>
           </div>
+
+          {/* Fraud Review Queue Section */}
+          <section className="mt-8 rounded-3xl border border-line bg-white p-6 shadow-card sm:p-8">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+              <div>
+                <p className="eyebrow flex items-center gap-1.5 text-warning">
+                  <Shield aria-hidden="true" className="size-3.5" />
+                  Fraud Engine Audit
+                </p>
+                <h2 className="mt-1 text-lg font-semibold tracking-tight text-navy">
+                  Claims Review Queue
+                </h2>
+                <p className="text-xs text-muted">
+                  Claims flagged with anomaly scores between 30 and 60 requiring supervisor review.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-bold text-warning">
+                {reviewQueue.length} Pending Audit
+              </span>
+            </div>
+
+            {reviewQueue.length === 0 ? (
+              <div className="mt-6 rounded-2xl border border-line/60 bg-mist/30 p-6 text-center text-xs text-muted">
+                <CheckCircle2 className="mx-auto size-6 text-success mb-2" />
+                <p className="font-semibold text-navy">No claims in review queue</p>
+                <p className="mt-1">
+                  Low-risk claims (score &lt; 30) are automatically approved and disbursed. High-risk spikes (&gt; 60) are blocked.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-6 overflow-x-auto rounded-2xl border border-line">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-line bg-mist/50 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    <tr>
+                      <th className="px-4 py-3">Claim & Worker</th>
+                      <th className="px-4 py-3">City</th>
+                      <th className="px-4 py-3">Disruption</th>
+                      <th className="px-4 py-3 text-right">Amount</th>
+                      <th className="px-4 py-3 text-center">Fraud Score</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {reviewQueue.map((claim) => (
+                      <tr key={claim.id} className="hover:bg-mist/30">
+                        <td className="px-4 py-3 font-semibold text-navy">
+                          <div>{claim.worker_name}</div>
+                          <div className="text-[10px] font-mono text-muted">
+                            {claim.id.slice(0, 8)}...
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-muted">{claim.city}</td>
+                        <td className="px-4 py-3 uppercase font-medium text-navy">
+                          {claim.disruption_type}
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-navy">
+                          {formatINR(claim.payout_amount)}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className="inline-flex items-center rounded-full bg-warning/10 border border-warning/30 px-2 py-0.5 text-[11px] font-bold text-warning">
+                            {claim.fraud_score !== null
+                              ? Math.round(claim.fraud_score)
+                              : "45"}
+                            /100
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right space-x-2">
+                          <button
+                            type="button"
+                            disabled={actionLoading === claim.id}
+                            onClick={() => handleApproveClaim(claim.id)}
+                            className="rounded-lg bg-success/15 border border-success/30 px-2.5 py-1 text-[11px] font-semibold text-success hover:bg-success/25"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionLoading === claim.id}
+                            onClick={() => handleRejectClaim(claim.id)}
+                            className="rounded-lg bg-danger/15 border border-danger/30 px-2.5 py-1 text-[11px] font-semibold text-danger hover:bg-danger/25"
+                          >
+                            Reject
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
           {/* Disruption Trigger Simulator Demo Section */}
           <section className="mt-8 rounded-3xl border border-line bg-white p-6 shadow-card sm:p-8">

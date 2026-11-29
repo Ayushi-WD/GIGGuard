@@ -45,9 +45,13 @@ export function LoginForm({
         password: form.password,
       });
 
-      router.push(
-        redirectPath || (user.role === "admin" ? "/admin" : "/dashboard"),
-      );
+      if (user.role === "admin") {
+        router.push(redirectPath || "/admin");
+      } else if (!user.worker_id) {
+        router.push("/onboarding");
+      } else {
+        router.push(redirectPath || "/dashboard");
+      }
     } catch (caught) {
       setError(
         caught instanceof ApiError

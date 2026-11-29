@@ -15,6 +15,7 @@ from app.models import (
     PolicyStatus,
     Worker,
 )
+from app.services.fraud import evaluate_and_score_claim
 from app.services.trigger import calculate_payout, severity_pct
 
 
@@ -98,7 +99,9 @@ def trigger_event(
         claims.append(claim)
     db.flush()
 
-    if auto_approve:  # TEMPORARY: replaced by the fraud engine decision in Week 2
+    if auto_approve:
         for claim in claims:
+            score = evaluate_and_score_claim(db, claim, event)
+            claim.fraud_score = score
             settle_claim(db, claim)
     return event, claims

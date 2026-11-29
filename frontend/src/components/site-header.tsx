@@ -66,6 +66,11 @@ export function SiteHeader() {
       { href: "/admin", label: "Admin Console" },
       { href: "/about", label: "About & FAQ" },
     ];
+  } else if (!workerId) {
+    navLinks = [
+      { href: "/onboarding", label: "Complete Onboarding" },
+      { href: "/about#faq", label: "Help & FAQ" },
+    ];
   } else {
     navLinks = [
       { href: dashboardHref, label: "Dashboard" },

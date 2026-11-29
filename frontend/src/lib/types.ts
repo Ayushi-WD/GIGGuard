@@ -178,3 +178,71 @@ export interface SimulateResponse {
   total_payout: string | number;
 }
 
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  confirm_password?: string;
+}
+
+export interface WorkerOnboardingPayload {
+  full_name: string;
+  contact_number: string;
+  marital_status: string;
+  email?: string;
+  city: string;
+  platforms: string[];
+  custom_platform?: string;
+  min_daily_income: number;
+  max_daily_income: number;
+  working_hours: number;
+  employment_type: string;
+  vehicle_type: string;
+  aadhaar_number?: string;
+  aadhaar_verified: boolean;
+  selfie_verified: boolean;
+  selfie_data_url?: string;
+  platform_id_url?: string;
+  nominee_name?: string;
+  nominee_relationship?: string;
+  nominee_contact?: string;
+  nominee_dob?: string;
+  payout_upi_id?: string;
+}
+
+export interface PolicyQuote {
+  worker_id: string;
+  city: string;
+  platform: string;
+  risk_score: number;
+  method: string;
+  premium: number | string;
+  breakdown?: Record<string, unknown>;
+}
+
+export interface ClaimReviewItem {
+  id: string;
+  worker_id: string;
+  worker_name: string;
+  city: string;
+  disruption_type: DisruptionType;
+  payout_amount: string | number;
+  status: BackendClaimStatus;
+  fraud_score: number | null;
+  created_at: string;
+}
+
+export interface AdminAnalytics {
+  total_workers: number;
+  active_policies: number;
+  total_claims: number;
+  approved_claims: number;
+  review_claims: number;
+  rejected_claims: number;
+  total_premiums_collected: string | number;
+  total_payouts_disbursed: string | number;
+  loss_ratio: number;
+  fraud_rate: number;
+  city_breakdown: Array<{ city: string; workers: number; claims: number }>;
+}
+
+

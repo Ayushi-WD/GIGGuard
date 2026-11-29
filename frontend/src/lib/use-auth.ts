@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { ApiError, loginUser, signupUser } from "@/lib/api";
+import { ApiError, loginUser, registerUser, signupUser } from "@/lib/api";
 import { clearAuthUser, getAuthUser, saveAuthUser } from "@/lib/storage";
-import type { AuthUser, LoginCredentials, SignUpPayload } from "@/lib/types";
+import type { AuthUser, LoginCredentials, RegisterPayload, SignUpPayload } from "@/lib/types";
 
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -83,6 +83,26 @@ export function useAuth() {
     }
   }, []);
 
+  const register = useCallback(
+    async (payload: RegisterPayload): Promise<AuthUser> => {
+      const response = await registerUser(payload);
+      const authUser: AuthUser = {
+        id: response.user.id,
+        username: response.user.username,
+        role: response.user.role,
+        worker_id: response.user.worker_id,
+        full_name: response.worker?.full_name ?? response.user.username,
+        worker: response.worker,
+        token: response.token,
+      };
+
+      saveAuthUser(authUser);
+      setUser(authUser);
+      return authUser;
+    },
+    [],
+  );
+
   const signup = useCallback(async (payload: SignUpPayload): Promise<AuthUser> => {
     try {
       const response = await signupUser(payload);
@@ -116,6 +136,7 @@ export function useAuth() {
     isAdmin: user?.role === "admin",
     isWorker: user?.role === "worker",
     login,
+    register,
     signup,
     logout,
   };

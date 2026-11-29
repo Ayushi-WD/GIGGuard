@@ -1,17 +1,22 @@
 import { clearAuthUser, getAuthUser } from "@/lib/storage";
 import type {
+  AdminAnalytics,
   AuthResponse,
   BackendClaim,
   BackendPayout,
+  ClaimReviewItem,
   LoginCredentials,
+  PolicyQuote,
   PolicyRecord,
   PricingEstimate,
   PricingRequest,
+  RegisterPayload,
   SignUpPayload,
   SimulateRequest,
   SimulateResponse,
   Worker,
   WorkerCreate,
+  WorkerOnboardingPayload,
 } from "@/lib/types";
 
 const API_BASE =
@@ -183,12 +188,77 @@ export function loginUser(payload: LoginCredentials) {
   });
 }
 
+export function registerUser(payload: RegisterPayload) {
+  return request<AuthResponse>("/auth/register", {
+    method: "POST",
+    json: payload,
+  });
+}
+
 export function signupUser(payload: SignUpPayload) {
   return request<AuthResponse>("/auth/signup", {
     method: "POST",
     json: payload,
   });
 }
+
+export function submitWorkerOnboarding(payload: WorkerOnboardingPayload) {
+  return request<AuthResponse>("/workers/onboarding", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export function sendAadhaarOtp(aadhaarNumber: string) {
+  return request<{
+    success: boolean;
+    reference_id: string;
+    message: string;
+    mock_otp: string;
+  }>("/kyc/aadhaar/send-otp", {
+    method: "POST",
+    json: { aadhaar_number: aadhaarNumber },
+  });
+}
+
+export function verifyAadhaarOtp(referenceId: string, otp: string) {
+  return request<{
+    verified: boolean;
+    name: string;
+    masked_aadhaar: string;
+    message: string;
+  }>("/kyc/aadhaar/verify-otp", {
+    method: "POST",
+    json: { reference_id: referenceId, otp },
+  });
+}
+
+export function getPolicyQuote(workerId: string, signal?: AbortSignal) {
+  return request<PolicyQuote>(`/pricing/quote/${encodeURIComponent(workerId)}`, {
+    signal,
+  });
+}
+
+export function getClaimsReviewQueue(signal?: AbortSignal) {
+  return request<ClaimReviewItem[]>("/claims/review-queue", { signal });
+}
+
+export function approveClaim(claimId: string) {
+  return request<BackendClaim>(`/claims/${encodeURIComponent(claimId)}/approve`, {
+    method: "POST",
+  });
+}
+
+export function rejectClaim(claimId: string) {
+  return request<BackendClaim>(`/claims/${encodeURIComponent(claimId)}/reject`, {
+    method: "POST",
+  });
+}
+
+export function getAdminAnalytics(signal?: AbortSignal) {
+  return request<AdminAnalytics>("/admin/analytics", { signal });
+}
+
 
 // ---------------------------------------------------------------------------
 // Policies, Claims, Payouts, and Simulation endpoints

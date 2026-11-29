@@ -78,6 +78,28 @@ class Worker(Base):
         default=lambda: datetime.now(timezone.utc),
     )
 
+    # Extended onboarding details
+    phone_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    marital_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    aadhaar_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    aadhaar_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    selfie_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    selfie_data_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    platform_id_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    min_daily_income: Mapped[Decimal | None] = mapped_column(INRAmount(), nullable=True)
+    max_daily_income: Mapped[Decimal | None] = mapped_column(INRAmount(), nullable=True)
+    working_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    employment_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    vehicle_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    platforms_list: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    nominee_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    nominee_relationship: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    nominee_contact: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    nominee_dob: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    payout_upi_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
 
 class User(Base):
     __tablename__ = "users"

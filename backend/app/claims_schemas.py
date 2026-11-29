@@ -69,3 +69,31 @@ class PayoutOut(BaseModel):
     worker_id: UUID
     amount: Decimal
     paid_at: datetime
+
+
+class ClaimReviewItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    worker_id: UUID
+    worker_name: str
+    city: str
+    disruption_type: DisruptionType
+    payout_amount: Decimal
+    status: ClaimStatus
+    fraud_score: float | None
+    created_at: datetime
+
+
+class AdminAnalyticsOut(BaseModel):
+    total_workers: int
+    active_policies: int
+    total_claims: int
+    approved_claims: int
+    review_claims: int
+    rejected_claims: int
+    total_premiums_collected: Decimal
+    total_payouts_disbursed: Decimal
+    loss_ratio: float
+    fraud_rate: float
+    city_breakdown: list[dict]
