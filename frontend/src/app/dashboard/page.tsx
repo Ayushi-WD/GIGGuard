@@ -8,6 +8,7 @@ import {
   MapPin,
   Plus,
   Users,
+  ShieldCheck,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
@@ -21,37 +22,53 @@ import {
 import { cn, formatExperience, formatINR, initials } from "@/lib/format";
 import { getActiveWorkerId } from "@/lib/storage";
 import { useAuth } from "@/lib/use-auth";
-import { useWorkers } from "@/lib/use-worker";
+import { useWorker, useWorkers } from "@/lib/use-worker";
 
 export default function DashboardHubPage() {
-  const { user } = useAuth();
-  const { workers, loading, error, reload } = useWorkers();
-
+  const { user, isAdmin } = useAuth();
   const activeId = user?.worker_id ?? getActiveWorkerId();
+
+  // Workers only see their own profile; admins see all.
+  const { worker: ownWorker, loading: ownLoading, error: ownError } = useWorker(
+    isAdmin ? null : activeId ?? undefined,
+  );
+  const { workers: allWorkers, loading: allLoading, error: allError, reload } =
+    useWorkers();
+
+  const loading = isAdmin ? allLoading : ownLoading;
+  const error = isAdmin ? allError : ownError;
+  const workers = isAdmin ? allWorkers : ownWorker ? [ownWorker] : [];
+
   const orderedWorkers = [...workers].sort((a, b) => {
     if (a.id === activeId) return -1;
     if (b.id === activeId) return 1;
     return 0;
   });
 
+  const isOwnProfile = !isAdmin;
+
   return (
     <div className="page-container py-10 sm:py-16">
       <PageHeader
         icon={Users}
         eyebrow="Worker dashboard"
-        title="Worker profiles."
-        description="Pick a saved worker profile to see its dashboard, profile summary and premium estimate."
+        title={isOwnProfile ? "Your worker profile" : "Worker profiles."}
+        description={
+          isOwnProfile
+            ? "This is your own profile. You cannot view other workers' profiles."
+            : "Pick a saved worker profile to see its dashboard, profile summary and premium estimate."
+        }
         actions={
           <ButtonLink href="/register" size="md">
             <Plus aria-hidden="true" className="size-4" />
-            Register worker
+            {isOwnProfile ? "View as admin" : "Register worker"}
           </ButtonLink>
         }
       />
 
       {loading ? (
         <div className="mt-10">
-          <LoadingState label="Loading worker profiles…" />
+          <LoadingState label={isOwnProfile ? "Loading your profile…" : "Loading worker profiles…"} />
         </div>
       ) : error ? (
         <div className="mt-10">
@@ -62,10 +79,14 @@ export default function DashboardHubPage() {
           <EmptyState
             icon={Users}
             title="No worker profiles yet"
-            description="Register your first worker profile to unlock the dashboard and premium calculator."
+            description={
+              isOwnProfile
+                ? "You don't have a worker profile yet. Complete onboarding to create one."
+                : "Register your first worker profile to unlock the dashboard and premium calculator."
+            }
             action={
               <ButtonLink href="/register" size="md">
-                Register as a worker
+                {isOwnProfile ? "Complete onboarding" : "Register as a worker"}
                 <ArrowRight aria-hidden="true" className="size-4" />
               </ButtonLink>
             }
@@ -98,6 +119,11 @@ export default function DashboardHubPage() {
                           Current
                         </span>
                       ) : null}
+                      {isOwnProfile && (
+                        <span className="size-3.5 text-forest" title="Your own profile" aria-label="Your own profile">
+                          <ShieldCheck className="size-3.5" />
+                        </span>
+                      )}
                       <PlatformBadge platform={worker.platform} />
                     </div>
                   </div>
@@ -147,8 +173,9 @@ export default function DashboardHubPage() {
           </div>
 
           <p className="mt-6 text-xs leading-relaxed text-muted">
-            Profiles come from the GIG-Guard API. Premium estimates are stored
-            in this browser. No policy, payment or payout is created.
+            {isOwnProfile
+              ? "This is your own private profile. Other workers' profiles are not visible to you."
+              : "Profiles come from the GIG-Guard API. Premium estimates are stored in this browser. No policy, payment or payout is created."}
           </p>
         </>
       )}

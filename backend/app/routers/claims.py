@@ -20,8 +20,9 @@ from app.claims_schemas import (
     SimulateResponse,
 )
 from app.database import get_db
-from app.models import Claim, ClaimStatus, DisruptionEvent, Payout, Policy, PolicyStatus, User, Worker
+from app.models import Claim, ClaimStatus, DisruptionEvent, Payout, Policy, PolicyStatus, ProfileStatus, User, Worker
 from app.security import ensure_self_or_admin, get_current_user, require_admin, require_self_or_admin
+from app.services.checkins import has_recent_checkin
 from app.services.claims import settle_claim, trigger_event
 from app.services.policy_pricing import quote_policy
 
@@ -42,8 +43,20 @@ def activate_policy(
     if worker is None:
         raise HTTPException(status_code=404, detail="Worker not found")
 
+    if worker.verification_status != ProfileStatus.ACTIVE:
+        raise HTTPException(
+            status_code=403,
+            detail="Your profile is not active yet. We'll let you know as soon as it's checked.",
+        )
+
     start = body.week_start or date.today()
     end = start + timedelta(days=6)
+
+    if worker.is_v2_profile and not has_recent_checkin(db, worker.id, start):
+        raise HTTPException(
+            status_code=400,
+            detail="Please complete your weekly income check-in before starting cover.",
+        )
 
     overlap = db.scalar(
         select(Policy).where(
@@ -65,6 +78,11 @@ def activate_policy(
         week_end=end,
         premium=quote.premium,
         risk_score=float(quote.risk_score),
+        risk_part=quote.breakdown.risk_part if (quote.breakdown and quote.checkin_id) else None,
+        earnings_part=quote.breakdown.earnings_part if (quote.breakdown and quote.checkin_id) else None,
+        hours_part=quote.breakdown.hours_part if (quote.breakdown and quote.checkin_id) else None,
+        discount_part=quote.breakdown.steady_week_discount if (quote.breakdown and quote.checkin_id) else None,
+        checkin_id=quote.checkin_id,
     )
     db.add(policy)
     db.commit()

@@ -3,1120 +3,1022 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
-  BadgeCheck,
-  Building2,
   Camera,
   CheckCircle2,
   Clock,
-  HeartHandshake,
-  IdCard,
-  IndianRupee,
   LoaderCircle,
-  Lock,
-  Mail,
-  MapPin,
-  Phone,
-  RefreshCw,
-  Shield,
+  PhoneCall,
+  Plus,
   ShieldCheck,
-  Smartphone,
-  Sparkles,
+  Trash2,
   Upload,
-  User,
-  Users,
-  Wallet,
 } from "lucide-react";
 
+import { TalkToSomeoneButton } from "@/components/talk-to-someone";
 import { Button } from "@/components/ui/button";
 import {
-  sendAadhaarOtp,
-  submitWorkerOnboarding,
-  verifyAadhaarOtp,
+  getProfileStatus,
+  saveActivationStep,
+  sendPhoneOtp,
+  submitActivationProfile,
+  uploadPlatformProofV2,
+  uploadSelfieV2,
+  verifyAadhaarV2,
+  verifyPhoneOtp,
 } from "@/lib/api";
-import { cn } from "@/lib/format";
+import { LanguageToggle } from "@/lib/i18n";
 import { getAuthUser, saveAuthUser } from "@/lib/storage";
-import { useAuth } from "@/lib/use-auth";
+import type { NomineeInput, Platform, ProfileStatus } from "@/lib/types";
+import { OTHER_PLATFORM_LABEL } from "@/lib/types";
 
-const POPULAR_PLATFORMS = [
-  "Swiggy",
-  "Zomato",
-  "Blinkit",
-  "Zepto",
-  "Uber",
-  "Porter",
-  "Amazon Flex",
+const STEP_TITLES = [
+  "About you",
+  "Work",
+  "Identity",
+  "Selfie",
+  "Person we can contact",
+  "Review and consent",
+  "Submit",
 ];
 
-const MAJOR_CITIES = [
+const SUPPORTED_CITIES = [
   "Mumbai",
   "Delhi",
   "Bengaluru",
+  "Hyderabad",
   "Chennai",
   "Kolkata",
-  "Hyderabad",
   "Pune",
   "Ahmedabad",
   "Jaipur",
   "Lucknow",
 ];
 
+const PLATFORMS = ["Swiggy", "Zomato", "Zepto"] as const;
+
+const PLATFORM_CHIPS: Record<string, string> = {
+  Swiggy: "bg-orange-500/10 text-orange-700 border-orange-500/20",
+  Zomato: "bg-red-500/10 text-red-700 border-red-500/20",
+  Zepto: "bg-purple-500/10 text-purple-700 border-purple-500/20",
+};
+
+const inputClass =
+  "w-full rounded-2xl border border-ink/15 bg-cream/40 px-4 py-3 text-base font-medium text-ink outline-none transition focus:border-forest focus:bg-paper focus:ring-2 focus:ring-forest/15";
+
+const selectClass =
+  "w-full rounded-2xl border border-ink/15 bg-paper px-4 py-3 text-base font-medium text-ink outline-none appearance-none transition focus:border-forest focus:bg-cream focus:ring-2 focus:ring-forest/15 cursor-pointer bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 fill=%22none%22 viewBox=%220 0 24 24%22 stroke=%22%230e7c72%22><path stroke-linecap=%22round%22 stroke-linejoin=%22round%22 stroke-width=%222%22 d=%22M19 9l-7 7-7-7%22 /></svg>')] bg-no-repeat bg-right-3 center bg-[length:20px_20px]";
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function OnboardingPage() {
   const router = useRouter();
-  const { user } = useAuth();
-
   const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [profileStatus, setProfileStatus] = useState<ProfileStatus>("account_created");
+  const [statusReason, setStatusReason] = useState<string | null>(null);
 
-  // Form state
-  const [formData, setFormData] = useState({
-    // Step 1: Personal Details
-    full_name: "",
-    contact_number: "",
-    marital_status: "single",
-    email: "",
-    city: "Bengaluru",
+  // Step 1: About you
+  const [fullName, setFullName] = useState("");
+  const [dob, setDob] = useState("");
+  const [phone, setPhone] = useState("");
+  const [phoneCode, setPhoneCode] = useState("");
+  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
+  const [phoneDemoCode, setPhoneDemoCode] = useState<string | null>(null);
+  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [email, setEmail] = useState("");
+  const [gender, setGender] = useState("Prefer not to say");
+  const [maritalStatus, setMaritalStatus] = useState("Prefer not to say");
 
-    // Step 2: Gig Work Profile
-    platforms: ["Swiggy"],
-    otherPlatformSelected: false,
-    custom_platform: "",
-    min_daily_income: "500",
-    max_daily_income: "1200",
-    working_hours: 8,
-    employment_type: "full_time", // full_time | part_time
-    vehicle_type: "motorcycle",
-    platform_id_file_name: "",
+  // Step 2: Work
+  const [city, setCity] = useState("Mumbai");
+  const [monthsOnPlatform, setMonthsOnPlatform] = useState("6");
+  const [platforms, setPlatforms] = useState<string[]>(["Swiggy"]);
+  const [customPlatform, setCustomPlatform] = useState("");
+  const [partnerId, setPartnerId] = useState("");
+  const [platformProofRef, setPlatformProofRef] = useState<string | null>(null);
 
-    // Step 3: Identity & KYC
-    aadhaar_number: "",
-    aadhaar_reference_id: "",
-    aadhaar_otp: "",
-    aadhaar_verified: false,
-    aadhaar_modal_open: false,
-    aadhaar_mock_otp: "123456",
-    selfie_data_url: "",
-    selfie_verified: false,
+  // Step 3: Identity (Aadhaar)
+  const [aadhaarInput, setAadhaarInput] = useState("");
+  const [aadhaarOtpSent, setAadhaarOtpSent] = useState(false);
+  const [aadhaarOtp, setAadhaarOtp] = useState("");
+  const [aadhaarLast4, setAadhaarLast4] = useState<string | null>(null);
+  const [aadhaarVerified, setAadhaarVerified] = useState(false);
 
-    // Step 4: Nominee & Payout
-    nominee_name: "",
-    nominee_relationship: "Spouse",
-    nominee_contact: "",
-    nominee_dob: "",
-    payout_upi_id: "",
-  });
-
-  // Camera state for live selfie
+  // Step 4: Selfie
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [cameraActive, setCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
+  const [selfieRef, setSelfieRef] = useState<string | null>(null);
 
-  // Prefill email from logged-in session
-  useEffect(() => {
-    const savedUser = getAuthUser();
-    if (savedUser?.username && savedUser.username.includes("@")) {
-      setFormData((prev) => ({ ...prev, email: savedUser.username }));
-    }
-  }, [user]);
+  // Step 5: Person we can contact (1 or 2)
+  const [nominees, setNominees] = useState<NomineeInput[]>([
+    {
+      name: "",
+      relationship: "Spouse",
+      phone: "",
+      date_of_birth: "",
+      share_percentage: 100,
+    },
+  ]);
 
-  // Turn on camera for selfie step
+  // Step 6: Consent
+  const [consentDataUsage, setConsentDataUsage] = useState(false);
+  const [consentRetention, setConsentRetention] = useState(false);
+
   useEffect(() => {
-    if (step === 3 && !formData.selfie_data_url) {
-      startCamera();
-    } else {
-      stopCamera();
+    const auth = getAuthUser();
+    if (!auth?.token) {
+      router.replace("/login?tab=signup");
+      return;
     }
-    return () => {
-      stopCamera();
-    };
-  }, [step, formData.selfie_data_url]);
+
+    getProfileStatus()
+      .then((res) => {
+        setProfileStatus(res.profile_status);
+        setStatusReason(res.status_reason);
+        const d = res.saved_data || {};
+        if (d.full_name || res.full_name) setFullName(String(d.full_name || res.full_name || ""));
+        if (d.email || res.email) setEmail(String(d.email || res.email || ""));
+        if (d.date_of_birth) setDob(String(d.date_of_birth));
+        if (d.phone_number) setPhone(String(d.phone_number));
+        if (d.phone_verified) setPhoneVerified(Boolean(d.phone_verified));
+        if (d.gender) setGender(String(d.gender));
+        if (d.marital_status) setMaritalStatus(String(d.marital_status));
+        if (d.city) setCity(String(d.city));
+        if (d.months_on_platform !== undefined) setMonthsOnPlatform(String(d.months_on_platform));
+        if (d.platforms) {
+          const arr = Array.isArray(d.platforms) ? d.platforms : String(d.platforms).split(",").map(s => s.trim()).filter(Boolean);
+          if (arr.length > 0) setPlatforms(arr);
+        } else if (d.platform) {
+          setPlatforms([String(d.platform)]);
+        }
+        if (d.partner_id) setPartnerId(String(d.partner_id));
+        if (d.platform_proof_ref) setPlatformProofRef(String(d.platform_proof_ref));
+        if (d.aadhaar_last4) setAadhaarLast4(String(d.aadhaar_last4));
+        if (d.aadhaar_verified) setAadhaarVerified(Boolean(d.aadhaar_verified));
+        if (d.selfie_ref) setSelfieRef(String(d.selfie_ref));
+        if (Array.isArray(d.nominees) && d.nominees.length > 0) {
+          setNominees(d.nominees as NomineeInput[]);
+        }
+        if (d.consent_accepted) {
+          setConsentDataUsage(true);
+          setConsentRetention(true);
+        }
+        if (res.profile_status === "in_progress" && res.activation_step) {
+          setStep(Math.min(7, Math.max(1, res.activation_step)));
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [router]);
+
+  async function handleSendPhoneCode() {
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await sendPhoneOtp(phone);
+      setPhoneOtpSent(true);
+      setPhoneDemoCode(res.demo_code);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send code.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleVerifyPhoneCode() {
+    setError(null);
+    setSaving(true);
+    try {
+      await verifyPhoneOtp(phone, phoneCode);
+      setPhoneVerified(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Code didn't match.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleUploadProof(file: File) {
+    setError(null);
+    setSaving(true);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const res = await uploadPlatformProofV2(dataUrl);
+      setPlatformProofRef(res.platform_proof_ref);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload screenshot.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAadhaarStep() {
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await verifyAadhaarV2(
+        aadhaarInput,
+        aadhaarOtpSent ? aadhaarOtp : undefined,
+      );
+      setAadhaarLast4(res.aadhaar_last4);
+      if (!aadhaarOtpSent) {
+        setAadhaarOtpSent(true);
+      } else if (res.verified) {
+        setAadhaarVerified(true);
+        setAadhaarInput("");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Identity check failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function startCamera() {
-    setCameraError(null);
+    setError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-      });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-        setCameraActive(true);
-      }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      setCameraOpen(true);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 50);
     } catch {
-      setCameraError("Camera access unavailable. You can click 'Simulate Live Snapshot' below.");
-      setCameraActive(false);
+      setError("Camera unavailable. You can upload a clear selfie photo instead.");
     }
   }
 
-  function stopCamera() {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach((track) => track.stop());
-      videoRef.current.srcObject = null;
-      setCameraActive(false);
-    }
-  }
-
-  function captureSelfie() {
-    if (videoRef.current && cameraActive) {
-      const video = videoRef.current;
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth || 400;
-      canvas.height = video.videoHeight || 300;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-        setFormData((prev) => ({
-          ...prev,
-          selfie_data_url: dataUrl,
-          selfie_verified: true,
-        }));
-        stopCamera();
-        return;
-      }
-    }
-
-    // Fallback simulation
-    simulateSelfieSnapshot();
-  }
-
-  function simulateSelfieSnapshot() {
-    // Generate a placeholder verification avatar canvas
+  async function captureSelfie() {
+    if (!videoRef.current) return;
     const canvas = document.createElement("canvas");
-    canvas.width = 300;
-    canvas.height = 300;
+    canvas.width = videoRef.current.videoWidth || 480;
+    canvas.height = videoRef.current.videoHeight || 360;
     const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = "#0c3b2e";
-      ctx.fillRect(0, 0, 300, 300);
-      ctx.fillStyle = "#ffba08";
-      ctx.font = "bold 20px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("LIVE VERIFIED", 150, 140);
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "14px sans-serif";
-      ctx.fillText(formData.full_name || "GIG Worker", 150, 175);
-    }
-    const dataUrl = canvas.toDataURL("image/png");
-    setFormData((prev) => ({
-      ...prev,
-      selfie_data_url: dataUrl,
-      selfie_verified: true,
-    }));
-    stopCamera();
+    if (!ctx) return;
+    ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+    const stream = videoRef.current.srcObject as MediaStream | null;
+    stream?.getTracks().forEach((t) => t.stop());
+    setCameraOpen(false);
+    await uploadSelfieData(dataUrl);
   }
 
-  function togglePlatform(platform: string) {
-    setFormData((prev) => {
-      const current = prev.platforms;
-      if (current.includes(platform)) {
-        if (current.length === 1 && !prev.otherPlatformSelected) return prev;
-        return { ...prev, platforms: current.filter((p) => p !== platform) };
-      } else {
-        return { ...prev, platforms: [...current, platform] };
-      }
-    });
-  }
-
-  async function handleAadhaarSendOtp() {
-    const rawNumber = formData.aadhaar_number.replace(/\s+/g, "");
-    if (rawNumber.length !== 12 || !/^\d+$/.test(rawNumber)) {
-      setError("Please enter a valid 12-digit Aadhaar number.");
-      return;
-    }
+  async function uploadSelfieData(dataUrl: string) {
     setError(null);
-    setLoading(true);
+    setSaving(true);
     try {
-      const res = await sendAadhaarOtp(rawNumber);
-      setFormData((prev) => ({
-        ...prev,
-        aadhaar_reference_id: res.reference_id,
-        aadhaar_mock_otp: res.mock_otp,
-        aadhaar_modal_open: true,
-      }));
-    } catch (e: any) {
-      setError(e.message || "Failed to send Aadhaar verification OTP.");
+      const res = await uploadSelfieV2(dataUrl);
+      setSelfiePreview(dataUrl);
+      setSelfieRef(res.selfie_ref);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save selfie.");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
-  async function handleAadhaarVerifyOtp() {
-    if (!formData.aadhaar_otp || formData.aadhaar_otp.length < 4) {
-      setError("Please enter the 6-digit OTP.");
-      return;
-    }
+  async function saveAndNext() {
     setError(null);
-    setLoading(true);
+    setSaving(true);
     try {
-      const res = await verifyAadhaarOtp(
-        formData.aadhaar_reference_id,
-        formData.aadhaar_otp,
-      );
-      if (res.verified) {
-        setFormData((prev) => ({
-          ...prev,
-          aadhaar_verified: true,
-          aadhaar_modal_open: false,
-        }));
+      if (step === 1) {
+        if (!fullName.trim() || !dob || !phoneVerified) {
+          setError("Please fill your name, date of birth, and verify your phone number.");
+          setSaving(false);
+          return;
+        }
+        await saveActivationStep(1, {
+          full_name: fullName.trim(),
+          date_of_birth: dob,
+          phone_number: phone.trim(),
+          email: email.trim(),
+          gender,
+          marital_status: maritalStatus,
+        });
+      } else if (step === 2) {
+        if (!partnerId.trim() || !platformProofRef) {
+          setError("Please enter your partner ID and upload your partner app screenshot.");
+          setSaving(false);
+          return;
+        }
+        await saveActivationStep(2, {
+          city,
+          months_on_platform: Number(monthsOnPlatform) || 0,
+          platforms,
+          platform: platforms[0] || "Swiggy",
+          partner_id: partnerId.trim(),
+        });
+      } else if (step === 3) {
+        if (!aadhaarVerified) {
+          setError("Please complete the identity check before continuing.");
+          setSaving(false);
+          return;
+        }
+        await saveActivationStep(3, { aadhaar_verified: true });
+      } else if (step === 4) {
+        if (!selfieRef) {
+          setError("Please take or upload a clear selfie.");
+          setSaving(false);
+          return;
+        }
+        await saveActivationStep(4, { selfie_verified: true });
+      } else if (step === 5) {
+        const shareSum = nominees.reduce((acc, n) => acc + Number(n.share_percentage || 0), 0);
+        if (
+          nominees.some((n) => !n.name.trim() || !n.phone.trim() || !n.date_of_birth) ||
+          shareSum !== 100
+        ) {
+          setError("Please fill all fields and make sure shares add up to 100%.");
+          setSaving(false);
+          return;
+        }
+        await saveActivationStep(5, { nominees });
+      } else if (step === 6) {
+        if (!consentDataUsage || !consentRetention) {
+          setError("Please read and tick both consent boxes to continue.");
+          setSaving(false);
+          return;
+        }
+        await saveActivationStep(6, { consent_accepted: true });
       }
-    } catch (e: any) {
-      setError(e.message || "Invalid OTP entered.");
+      setStep((s) => Math.min(7, s + 1));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save this step.");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
-  }
-
-  function validateStep(currentStep: number): boolean {
-    setError(null);
-    if (currentStep === 1) {
-      if (!formData.full_name.trim()) {
-        setError("Please enter your full legal name.");
-        return false;
-      }
-      if (!formData.contact_number.trim() || formData.contact_number.length < 10) {
-        setError("Please enter a valid 10-digit mobile number.");
-        return false;
-      }
-      if (!formData.city.trim()) {
-        setError("Please select or enter your working city.");
-        return false;
-      }
-      return true;
-    }
-
-    if (currentStep === 2) {
-      if (
-        formData.platforms.length === 0 &&
-        (!formData.otherPlatformSelected || !formData.custom_platform.trim())
-      ) {
-        setError("Please select at least one delivery platform or enter a custom one.");
-        return false;
-      }
-      const minInc = Number(formData.min_daily_income);
-      const maxInc = Number(formData.max_daily_income);
-      if (minInc <= 0 || maxInc <= 0 || maxInc < minInc) {
-        setError("Please enter valid minimum and maximum daily earnings (Max must be >= Min).");
-        return false;
-      }
-      return true;
-    }
-
-    if (currentStep === 3) {
-      if (!formData.aadhaar_verified) {
-        setError("Please verify your Aadhaar number to complete KYC.");
-        return false;
-      }
-      if (!formData.selfie_verified) {
-        setError("Please take a real-time selfie verification photo.");
-        return false;
-      }
-      return true;
-    }
-
-    return true;
   }
 
   async function handleFinalSubmit() {
-    if (!validateStep(4)) return;
-
-    if (!formData.nominee_name.trim()) {
-      setError("Please enter the nominee's full name.");
-      return;
-    }
-    if (!formData.payout_upi_id.trim()) {
-      setError("Please enter your UPI ID or Bank account for instant claims payout.");
-      return;
-    }
-
-    setLoading(true);
     setError(null);
-
+    setSaving(true);
     try {
-      const activePlatforms = [...formData.platforms];
-      if (formData.otherPlatformSelected && formData.custom_platform.trim()) {
-        activePlatforms.push(formData.custom_platform.trim());
+      const res = await submitActivationProfile();
+      setProfileStatus(res.profile_status);
+      const auth = getAuthUser();
+      if (auth && res.worker_id) {
+        saveAuthUser({ ...auth, worker_id: res.worker_id });
       }
-
-      const res = await submitWorkerOnboarding({
-        full_name: formData.full_name.trim(),
-        contact_number: formData.contact_number.trim(),
-        marital_status: formData.marital_status,
-        email: formData.email.trim() || undefined,
-        city: formData.city.trim(),
-        platforms: activePlatforms,
-        custom_platform: formData.custom_platform.trim() || undefined,
-        min_daily_income: Number(formData.min_daily_income),
-        max_daily_income: Number(formData.max_daily_income),
-        working_hours: Number(formData.working_hours),
-        employment_type: formData.employment_type,
-        vehicle_type: formData.vehicle_type,
-        aadhaar_number: formData.aadhaar_number.replace(/\s+/g, ""),
-        aadhaar_verified: formData.aadhaar_verified,
-        selfie_verified: formData.selfie_verified,
-        selfie_data_url: formData.selfie_data_url || undefined,
-        platform_id_url: formData.platform_id_file_name || undefined,
-        nominee_name: formData.nominee_name.trim(),
-        nominee_relationship: formData.nominee_relationship,
-        nominee_contact: formData.nominee_contact.trim() || undefined,
-        nominee_dob: formData.nominee_dob || undefined,
-        payout_upi_id: formData.payout_upi_id.trim(),
-      });
-
-      // Update auth store with newly linked worker
-      const authUser = getAuthUser();
-      if (authUser && res.worker) {
-        saveAuthUser({
-          ...authUser,
-          worker_id: res.worker.id,
-          full_name: res.worker.full_name,
-          worker: res.worker,
-        });
-      }
-
-      router.push(`/dashboard/${res.worker?.id ?? ""}?onboarded=true`);
-    } catch (e: any) {
-      setError(e.message || "Failed to complete onboarding. Please try again.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit your profile.");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
-  const avgIncome = Math.round(
-    (Number(formData.min_daily_income || 0) + Number(formData.max_daily_income || 0)) / 2,
-  );
+  if (loading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <LoaderCircle className="size-8 animate-spin text-forest" />
+      </div>
+    );
+  }
 
-  return (
-    <div className="min-h-screen bg-cream/30 py-10 px-4 sm:px-6">
-      <div className="mx-auto max-w-3xl">
-        {/* Progress Stepper Header */}
-        <div className="mb-8">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-forest">
-              Delivery Partner Onboarding
-            </span>
-            <span className="text-xs font-medium text-muted">
-              Step {step} of 4
-            </span>
+  if (profileStatus === "under_review") {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-12">
+        <div className="rounded-3xl border border-ink/10 bg-paper p-8 text-center shadow-soft">
+          <div className="mx-auto inline-flex size-16 items-center justify-center rounded-full bg-forest/10 text-forest">
+            <Clock className="size-8" />
           </div>
-
-          <div className="mt-3 grid grid-cols-4 gap-2">
-            {[
-              { num: 1, label: "Personal" },
-              { num: 2, label: "Gig Work" },
-              { num: 3, label: "KYC & Selfie" },
-              { num: 4, label: "Nominee & Payout" },
-            ].map((s) => (
-              <div key={s.num} className="space-y-1">
-                <div
-                  className={cn(
-                    "h-2 w-full rounded-full transition-all duration-300",
-                    step > s.num
-                      ? "bg-forest"
-                      : step === s.num
-                        ? "bg-forest/80"
-                        : "bg-ink/10",
-                  )}
-                />
-                <span className="block text-[11px] font-medium text-muted">
-                  {s.label}
-                </span>
-              </div>
-            ))}
+          <h1 className="mt-5 font-display text-2xl font-bold text-ink">
+            We&apos;re checking your details
+          </h1>
+          <p className="mt-2 text-base text-muted">
+            It usually takes less than a day, and we&apos;ll message you as soon as your profile is ready.
+          </p>
+          <div className="mt-6 flex flex-col items-center gap-3">
+            <Button type="button" onClick={() => router.push("/")} className="w-full justify-center py-3">
+              Go to Home
+            </Button>
+            <TalkToSomeoneButton screen="under_review" defaultPhone={phone} />
           </div>
         </div>
+      </div>
+    );
+  }
 
-        {/* Error Notification */}
-        {error && (
-          <div className="mb-6 rounded-2xl border border-danger/20 bg-danger/10 p-4 text-xs font-medium text-danger">
-            {error}
+  if (profileStatus === "active") {
+    const auth = getAuthUser();
+    return (
+      <div className="mx-auto max-w-xl px-4 py-12">
+        <div className="rounded-3xl border border-forest/20 bg-paper p-8 text-center shadow-soft">
+          <CheckCircle2 className="mx-auto size-12 text-forest" />
+          <h1 className="mt-4 font-display text-2xl font-bold text-ink">
+            Your profile is active
+          </h1>
+          <p className="mt-2 text-sm text-muted">
+            Complete your weekly check-in to see this week&apos;s price and start cover.
+          </p>
+          <Button
+            type="button"
+            onClick={() => router.push(auth?.worker_id ? "/checkin" : "/dashboard")}
+            className="mt-6 w-full justify-center py-3"
+          >
+            Go to Weekly Check-in
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-xl px-4 py-8 sm:py-12">
+      <div className="mb-4 flex items-center justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-forest">
+            Step {step} of 7 · {STEP_TITLES[step - 1]}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <LanguageToggle />
+          <TalkToSomeoneButton screen={`onboarding_step_${step}`} defaultPhone={phone} />
+        </div>
+      </div>
+
+      <div className="mb-6 h-2 w-full overflow-hidden rounded-full bg-ink/10">
+        <div
+          className="h-full rounded-full bg-forest transition-all"
+          style={{ width: `${(step / 7) * 100}%` }}
+        />
+      </div>
+
+      {profileStatus === "needs_attention" && statusReason && (
+        <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-700" />
+          <div>
+            <p className="font-semibold">One thing to fix:</p>
+            <p className="mt-0.5">{statusReason}</p>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {error}
+        </div>
+      )}
+
+      <div className="rounded-3xl border border-ink/10 bg-paper p-6 shadow-soft sm:p-8">
+        {step === 1 && (
+          <div className="space-y-4">
+            <h1 className="font-display text-xl font-bold text-ink">About you</h1>
+            <div>
+              <label className="block text-xs font-semibold text-muted">Full name</label>
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className={`${inputClass} mt-1.5`}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-muted">Date of birth (18+)</label>
+              <input
+                type="date"
+                value={dob}
+                onChange={(e) => setDob(e.target.value)}
+                className={`${inputClass} mt-1.5`}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-muted">Phone number</label>
+              <div className="mt-1.5 flex gap-2">
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    setPhoneVerified(false);
+                  }}
+                  placeholder="9876543210"
+                  className={inputClass}
+                />
+                <Button type="button" onClick={handleSendPhoneCode} disabled={saving || phoneVerified}>
+                  {phoneVerified ? "Verified" : "Send code"}
+                </Button>
+              </div>
+              {phoneOtpSent && !phoneVerified && (
+                <div className="mt-3 rounded-2xl border border-forest/20 bg-forest/5 p-4 shadow-sm">
+                  <div className="flex items-start gap-3 mb-3">
+                    <div className="mt-0.5 size-5 text-forest">
+                      <PhoneCall className="size-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-ink">Verification code sent</p>
+                      <p className="text-xs text-muted">
+                        We&apos;ve sent a 6-digit code to {phone}. Check your phone or the
+                        server console logs for the code.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 rounded-xl border border-forest/30 bg-paper p-3">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-forest/70">
+                      Code
+                    </span>
+                    <span className="text-sm font-mono font-bold text-forest">
+                      {phoneDemoCode ?? "——— ———"}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs text-muted">
+                    Enter the code below to verify your phone number.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={phoneCode}
+                      onChange={(e) => setPhoneCode(e.target.value)}
+                      placeholder="123456"
+                      className={inputClass}
+                    />
+                    <Button type="button" onClick={handleVerifyPhoneCode} disabled={saving}>
+                      Check
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-muted">Gender (optional)</label>
+                <select
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value)}
+                  className={`${selectClass} mt-1.5`}
+                >
+                  <option>Prefer not to say</option>
+                  <option>Male</option>
+                  <option>Female</option>
+                  <option>Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-muted">Marital status (optional)</label>
+                <select
+                  value={maritalStatus}
+                  onChange={(e) => setMaritalStatus(e.target.value)}
+                  className={`${selectClass} mt-1.5`}
+                >
+                  <option>Prefer not to say</option>
+                  <option>Single</option>
+                  <option>Married</option>
+                </select>
+              </div>
+            </div>
+            <p className="text-xs text-muted">
+              Gender and marital status are never used to set your weekly price.
+            </p>
           </div>
         )}
 
-        {/* Step Card Container */}
-        <div className="rounded-3xl border border-ink/10 bg-paper p-6 shadow-soft sm:p-8">
-          {/* STEP 1: PERSONAL DETAILS */}
-          {step === 1 && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-serif text-2xl font-bold text-ink">
-                  Personal Details
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Let&apos;s start with your basic contact and demographic information.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Full Legal Name (as per Aadhaar)
-                  </label>
-                  <div className="relative mt-2">
-                    <User className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Ramesh Kumar"
-                      value={formData.full_name}
-                      onChange={(e) =>
-                        setFormData({ ...formData, full_name: e.target.value })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Contact Number (WhatsApp enabled)
-                  </label>
-                  <div className="relative mt-2">
-                    <Phone className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                    <input
-                      type="tel"
-                      required
-                      placeholder="9876543210"
-                      maxLength={10}
-                      value={formData.contact_number}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          contact_number: e.target.value.replace(/\D/g, ""),
-                        })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Marital Status
-                  </label>
-                  <select
-                    value={formData.marital_status}
-                    onChange={(e) =>
-                      setFormData({ ...formData, marital_status: e.target.value })
-                    }
-                    className="mt-2 w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                  >
-                    <option value="single">Single</option>
-                    <option value="married">Married</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Email Address
-                  </label>
-                  <div className="relative mt-2">
-                    <Mail className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                    <input
-                      type="email"
-                      placeholder="rider@example.com"
-                      value={formData.email}
-                      onChange={(e) =>
-                        setFormData({ ...formData, email: e.target.value })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Primary Operating City
-                  </label>
-                  <div className="relative mt-2">
-                    <MapPin className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                    <select
-                      value={formData.city}
-                      onChange={(e) =>
-                        setFormData({ ...formData, city: e.target.value })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                    >
-                      {MAJOR_CITIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
+        {step === 2 && (
+          <div className="space-y-4">
+            <h1 className="font-display text-xl font-bold text-ink">Your delivery work</h1>
+            <div>
+              <label className="block text-xs font-semibold text-muted">City</label>
+              <select
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className={`${selectClass} mt-1.5`}
+              >
+                {SUPPORTED_CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
-
-          {/* STEP 2: GIG WORK PROFILE */}
-          {step === 2 && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-serif text-2xl font-bold text-ink">
-                  Gig Delivery Profile
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Select the platforms you deliver for and your daily schedule. This informs our AI parametric risk pricing.
-                </p>
-              </div>
-
-              {/* Delivery Platforms multi-select */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-2">
-                  Platforms You Work On (Select all that apply)
-                </label>
+            <div>
+              <label className="block text-xs font-semibold text-muted">Months on the platform</label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                value={monthsOnPlatform}
+                onChange={(e) => setMonthsOnPlatform(e.target.value)}
+                className={`${inputClass} mt-1.5`}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-muted">Platform(s)</label>
+              <div className="mt-1.5 space-y-3">
+                {/* Selected platform chips */}
                 <div className="flex flex-wrap gap-2">
-                  {POPULAR_PLATFORMS.map((plat) => {
-                    const isSelected = formData.platforms.includes(plat);
+                  {platforms.map((p, idx) => {
+                    const chipColor = PLATFORM_CHIPS[p] ?? "border-ink/15 bg-ink/10 text-ink";
                     return (
-                      <button
-                        key={plat}
-                        type="button"
-                        onClick={() => togglePlatform(plat)}
-                        className={cn(
-                          "rounded-full border px-4 py-2 text-xs font-semibold transition",
-                          isSelected
-                            ? "border-forest bg-forest text-paper"
-                            : "border-ink/15 bg-cream/30 text-ink hover:border-forest/50",
-                        )}
+                      <span
+                        key={idx}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${chipColor}`}
                       >
-                        {isSelected && <BadgeCheck className="inline-block size-3.5 mr-1" />}
-                        {plat}
-                      </button>
+                        {p}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = platforms.filter((_, i) => i !== idx);
+                            setPlatforms(next.length > 0 ? next : ["Swiggy"]);
+                          }}
+                          className="ml-1 p-0.5 text-ink/40 hover:text-danger hover:bg-danger/5 rounded-sm transition"
+                          aria-label={`Remove ${p}`}
+                        >
+                          ×
+                        </button>
+                      </span>
                     );
                   })}
-
-                  {/* "Others" Option */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        otherPlatformSelected: !prev.otherPlatformSelected,
-                      }))
-                    }
-                    className={cn(
-                      "rounded-full border px-4 py-2 text-xs font-semibold transition",
-                      formData.otherPlatformSelected
-                        ? "border-forest bg-forest text-paper"
-                        : "border-ink/15 bg-cream/30 text-ink hover:border-forest/50",
-                    )}
-                  >
-                    + Others
-                  </button>
                 </div>
 
-                {/* Dynamic box for custom platform */}
-                {formData.otherPlatformSelected && (
-                  <div className="mt-3">
-                    <input
-                      type="text"
-                      placeholder="Enter other delivery app name (e.g. Shadowfax, Dunzo, BigBasket)"
-                      value={formData.custom_platform}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          custom_platform: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-2xl border border-forest/30 bg-paper py-2.5 px-4 text-xs font-medium text-ink outline-none ring-2 ring-forest/10"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Income Range */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Minimum Daily Income (₹)
-                  </label>
-                  <div className="relative mt-2">
-                    <IndianRupee className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                    <input
-                      type="number"
-                      min={100}
-                      value={formData.min_daily_income}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          min_daily_income: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Maximum Daily Income (₹)
-                  </label>
-                  <div className="relative mt-2">
-                    <IndianRupee className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                    <input
-                      type="number"
-                      min={100}
-                      value={formData.max_daily_income}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          max_daily_income: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-forest/15 bg-forest/5 p-3 text-xs text-forest">
-                Estimated Average Daily Income: <strong>₹{avgIncome}</strong>. (Your weather disruption payout will protect up to 100% of this amount).
-              </div>
-
-              {/* Working Hours & Employment Type */}
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Daily Working Hours
-                  </label>
-                  <div className="relative mt-2">
-                    <Clock className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                    <input
-                      type="number"
-                      min={1}
-                      max={18}
-                      value={formData.working_hours}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          working_hours: Number(e.target.value),
-                        })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Shift Commitment
+                {/* Add platform dropdown */}
+                <div className="mt-2">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
+                    Add another platform
                   </label>
                   <select
-                    value={formData.employment_type}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        employment_type: e.target.value,
-                      })
-                    }
-                    className="mt-2 w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === OTHER_PLATFORM_LABEL) {
+                        setCustomPlatform("");
+                      } else if (val && !platforms.includes(val)) {
+                        setPlatforms([...platforms, val]);
+                      }
+                      e.target.value = "";
+                    }}
+                    className={selectClass}
                   >
-                    <option value="full_time">Full Time</option>
-                    <option value="part_time">Part Time</option>
+                    <option value="" disabled>
+                      Choose platform…
+                    </option>
+                    {PLATFORMS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                    <option value={OTHER_PLATFORM_LABEL}>{OTHER_PLATFORM_LABEL}</option>
                   </select>
-                </div>
 
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Vehicle Type
-                  </label>
-                  <select
-                    value={formData.vehicle_type}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        vehicle_type: e.target.value,
-                      })
-                    }
-                    className="mt-2 w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest focus:bg-paper"
-                  >
-                    <option value="motorcycle">Petrol Bike / Scooter</option>
-                    <option value="ev_scooter">Electric Scooter (EV)</option>
-                    <option value="bicycle">Bicycle</option>
-                    <option value="walking">Walker</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Platform Profile ID Picture Upload */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                  Platform Profile Screenshot / ID Card (Optional)
-                </label>
-                <div className="mt-2 flex items-center gap-3">
-                  <label className="cursor-pointer inline-flex items-center gap-2 rounded-2xl border border-dashed border-ink/25 bg-cream/20 px-4 py-3 text-xs font-medium text-ink hover:bg-cream/40">
-                    <Upload className="size-4 text-forest" />
-                    <span>Upload Partner ID Screenshot</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          setFormData({
-                            ...formData,
-                            platform_id_file_name: file.name,
-                          });
-                        }
-                      }}
-                    />
-                  </label>
-                  {formData.platform_id_file_name && (
-                    <span className="text-xs text-forest font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="size-3.5" />
-                      {formData.platform_id_file_name}
-                    </span>
+                  {/* Custom platform input when "Others" is chosen */}
+                  {customPlatform || (
+                    <>
+                      <div className="mt-2">
+                        <input
+                          type="text"
+                          value={customPlatform}
+                          onChange={(e) => setCustomPlatform(e.target.value.trim())}
+                          placeholder="e.g. Blinkit, Dunzo, Uber"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div className="mt-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            const name = customPlatform.trim();
+                            if (!name) return;
+                            if (platforms.includes(name)) {
+                              setCustomPlatform("");
+                              return;
+                            }
+                            setPlatforms([...platforms, name]);
+                            setCustomPlatform("");
+                          }}
+                          disabled={!customPlatform.trim()}
+                        >
+                          Add platform
+                        </Button>
+                      </div>
+                    </>
                   )}
                 </div>
               </div>
             </div>
-          )}
+            <div>
+              <label className="block text-xs font-semibold text-muted">Partner ID</label>
+              <input
+                type="text"
+                value={partnerId}
+                onChange={(e) => setPartnerId(e.target.value)}
+                placeholder="e.g. SWG-89231"
+                className={`${inputClass} mt-1.5`}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-muted">
+                Partner app profile screenshot
+              </label>
+              <label className="mt-1.5 flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-ink/20 bg-cream/30 p-5 text-sm font-semibold text-ink hover:border-forest">
+                <Upload className="size-4 text-forest" />
+                <span>{platformProofRef ? "Screenshot uploaded (tap to replace)" : "Upload screenshot"}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleUploadProof(f);
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+        )}
 
-          {/* STEP 3: IDENTITY & KYC VERIFICATION */}
-          {step === 3 && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-serif text-2xl font-bold text-ink">
-                  Identity & Live Verification
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Verify your Aadhaar card and take a real-time verification selfie.
-                </p>
+        {step === 3 && (
+          <div className="space-y-4">
+            <h1 className="font-display text-xl font-bold text-ink">Identity check</h1>
+            <p className="text-sm text-muted">
+              Enter your 12-digit Aadhaar number. We only keep the last 4 digits and the check result — never the full number.
+            </p>
+            {aadhaarVerified ? (
+              <div className="rounded-2xl border border-forest/25 bg-forest/5 p-4 text-sm text-forest">
+                <p className="font-semibold">Identity check complete</p>
+                <p className="mt-1">Masked number: XXXX-XXXX-{aadhaarLast4}</p>
               </div>
-
-              {/* Aadhaar Verification Box */}
-              <div className="rounded-2xl border border-ink/15 bg-cream/20 p-5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <IdCard className="size-5 text-forest" />
-                    <span className="text-sm font-bold text-ink">
-                      Aadhaar Card Verification
-                    </span>
-                  </div>
-                  {formData.aadhaar_verified ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-forest/10 px-3 py-1 text-xs font-bold text-forest">
-                      <CheckCircle2 className="size-3.5" />
-                      Aadhaar Verified
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted">Govt UIDAI Verified</span>
-                  )}
-                </div>
-
-                {!formData.aadhaar_verified ? (
-                  <div className="mt-4 flex flex-col sm:flex-row gap-3">
-                    <input
-                      type="text"
-                      placeholder="Enter 12-digit Aadhaar Number"
-                      maxLength={14}
-                      value={formData.aadhaar_number}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          aadhaar_number: e.target.value.replace(/\D/g, ""),
-                        })
-                      }
-                      className="flex-1 rounded-2xl border border-ink/15 bg-paper py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest"
-                    />
-                    <Button
-                      type="button"
-                      disabled={loading || formData.aadhaar_number.length !== 12}
-                      onClick={handleAadhaarSendOtp}
-                      className="justify-center whitespace-nowrap text-xs"
-                    >
-                      {loading ? (
-                        <LoaderCircle className="size-4 animate-spin" />
-                      ) : (
-                        "Verify via DigiLocker OTP"
-                      )}
-                    </Button>
-                  </div>
-                ) : (
-                  <p className="mt-2 text-xs text-forest">
-                    Identity verified for Aadhaar ending in{" "}
-                    <strong>XXXX-XXXX-{formData.aadhaar_number.slice(-4)}</strong>.
-                  </p>
-                )}
-
-                {/* Aadhaar OTP Modal */}
-                {formData.aadhaar_modal_open && (
-                  <div className="mt-4 rounded-2xl border border-forest/30 bg-paper p-4 shadow-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-ink">
-                        Enter 6-Digit Verification Code
-                      </span>
-                      <span className="text-[11px] font-semibold text-forest bg-forest/10 px-2 py-0.5 rounded">
-                        Mock Demo OTP: {formData.aadhaar_mock_otp}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex gap-2">
-                      <input
-                        type="text"
-                        maxLength={6}
-                        placeholder="123456"
-                        value={formData.aadhaar_otp}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            aadhaar_otp: e.target.value.replace(/\D/g, ""),
-                          })
-                        }
-                        className="w-36 text-center tracking-widest font-mono text-base font-bold rounded-xl border border-ink/20 py-2"
-                      />
-                      <Button
-                        type="button"
-                        disabled={loading}
-                        onClick={handleAadhaarVerifyOtp}
-                        className="text-xs"
-                      >
-                        Confirm OTP
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Real-time Selfie Verification */}
-              <div className="rounded-2xl border border-ink/15 bg-cream/20 p-5">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <Camera className="size-5 text-forest" />
-                    <span className="text-sm font-bold text-ink">
-                      Real-Time Selfie Verification
-                    </span>
-                  </div>
-                  {formData.selfie_verified && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-forest/10 px-3 py-1 text-xs font-bold text-forest">
-                      <CheckCircle2 className="size-3.5" />
-                      Face Verified
-                    </span>
-                  )}
-                </div>
-
-                {!formData.selfie_data_url ? (
-                  <div className="space-y-4">
-                    <div className="relative mx-auto aspect-video max-w-sm overflow-hidden rounded-2xl border border-ink/15 bg-ink/5">
-                      <video
-                        ref={videoRef}
-                        playsInline
-                        muted
-                        className="h-full w-full object-cover"
-                      />
-                      {/* Face positioning oval overlay */}
-                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                        <div className="h-44 w-36 rounded-full border-2 border-dashed border-forest/60 bg-forest/5" />
+            ) : (
+              <>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={14}
+                  value={aadhaarInput}
+                  onChange={(e) => setAadhaarInput(e.target.value)}
+                  placeholder="12-digit number"
+                  className={inputClass}
+                />
+                {aadhaarOtpSent && (
+                  <div className="space-y-3 rounded-2xl border border-forest/20 bg-forest/5 p-4 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <div className="mt-0.5 size-5 text-forest">
+                        <PhoneCall className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-ink">Identity check code sent</p>
+                        <p className="text-xs text-muted">
+                          Enter the 6-digit code for XXXX-XXXX-{aadhaarLast4}. Prototype code:
+                          <span className="font-mono font-bold text-forest">123456</span>
+                        </p>
                       </div>
                     </div>
-
-                    {cameraError && (
-                      <p className="text-center text-xs text-muted">
-                        {cameraError}
-                      </p>
-                    )}
-
-                    <div className="flex flex-col sm:flex-row justify-center gap-3">
-                      <Button
-                        type="button"
-                        onClick={captureSelfie}
-                        className="justify-center text-xs"
-                      >
-                        <Camera className="size-4 mr-1" />
-                        Capture Live Selfie
-                      </Button>
-                      <button
-                        type="button"
-                        onClick={simulateSelfieSnapshot}
-                        className="rounded-2xl border border-ink/15 px-4 py-2.5 text-xs font-semibold text-ink hover:bg-cream/40"
-                      >
-                        Simulate Instant Snapshot
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-4">
-                    <img
-                      src={formData.selfie_data_url}
-                      alt="Verified Selfie"
-                      className="size-24 rounded-2xl object-cover border border-forest/30 shadow-sm"
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={aadhaarOtp}
+                      onChange={(e) => setAadhaarOtp(e.target.value)}
+                      placeholder="123456"
+                      className={inputClass}
                     />
-                    <div className="space-y-2">
-                      <p className="text-xs font-medium text-forest flex items-center gap-1.5">
-                        <CheckCircle2 className="size-4" />
-                        Liveness check verified successfully!
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFormData({
-                            ...formData,
-                            selfie_data_url: "",
-                            selfie_verified: false,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-ink"
-                      >
-                        <RefreshCw className="size-3" />
-                        Retake Photo
-                      </button>
-                    </div>
                   </div>
                 )}
+                <Button type="button" onClick={handleAadhaarStep} disabled={saving} className="w-full py-3">
+                  {aadhaarOtpSent ? "Verify code" : "Send check code"}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {step === 4 && (
+          <div className="space-y-4">
+            <h1 className="font-display text-xl font-bold text-ink">Take a selfie</h1>
+            <p className="text-sm text-muted">
+              A quick photo helps our team confirm it&apos;s really you.
+            </p>
+            {cameraOpen ? (
+              <div className="space-y-3">
+                <video ref={videoRef} className="w-full rounded-2xl bg-ink/10" playsInline muted />
+                <Button type="button" onClick={captureSelfie} className="w-full py-3">
+                  <Camera className="size-4" />
+                  <span>Capture selfie</span>
+                </Button>
               </div>
-            </div>
-          )}
-
-          {/* STEP 4: NOMINEE & PAYOUT SETUP */}
-          {step === 4 && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-serif text-2xl font-bold text-ink">
-                  Nominee & Payout Details
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Specify who will receive policy benefits in unforeseen emergencies, and provide your UPI ID for instant weather disruption payouts.
-                </p>
+            ) : (
+              <div className="space-y-3">
+                {selfiePreview && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={selfiePreview} alt="Selfie preview" className="mx-auto max-h-56 rounded-2xl object-cover" />
+                )}
+                {selfieRef && (
+                  <p className="text-center text-xs font-semibold text-forest">
+                    Selfie uploaded and passed quality check.
+                  </p>
+                )}
+                <Button type="button" onClick={startCamera} className="w-full py-3">
+                  <Camera className="size-4" />
+                  <span>Open camera</span>
+                </Button>
+                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-ink/15 bg-paper py-3 text-sm font-semibold text-ink hover:bg-cream">
+                  <Upload className="size-4" />
+                  <span>Or upload a selfie photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        const url = await readFileAsDataUrl(f);
+                        await uploadSelfieData(url);
+                      }
+                    }}
+                  />
+                </label>
               </div>
+            )}
+          </div>
+        )}
 
-              {/* Nominee Details Section */}
-              <div className="rounded-2xl border border-ink/15 bg-cream/20 p-5 space-y-4">
-                <div className="flex items-center gap-2">
-                  <HeartHandshake className="size-5 text-forest" />
-                  <span className="text-sm font-bold text-ink">
-                    Nominee Details
-                  </span>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                      Nominee Full Legal Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Sunita Devi"
-                      value={formData.nominee_name}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          nominee_name: e.target.value,
-                        })
-                      }
-                      className="mt-2 w-full rounded-2xl border border-ink/15 bg-paper py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                      Relationship
-                    </label>
-                    <select
-                      value={formData.nominee_relationship}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          nominee_relationship: e.target.value,
-                        })
-                      }
-                      className="mt-2 w-full rounded-2xl border border-ink/15 bg-paper py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest"
+        {step === 5 && (
+          <div className="space-y-4">
+            <h1 className="font-display text-xl font-bold text-ink">Person we can contact</h1>
+            <p className="text-sm text-muted">
+              Someone we can reach if we cannot reach you. You can add up to two people if their shares add up to 100%.
+            </p>
+            {nominees.map((nom, idx) => (
+              <div key={idx} className="space-y-3 rounded-2xl border border-ink/10 bg-cream/30 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-ink">Contact {idx + 1}</span>
+                  {nominees.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = nominees.filter((_, i) => i !== idx);
+                        if (next.length === 1) next[0].share_percentage = 100;
+                        setNominees(next);
+                      }}
+                      className="text-xs text-red-600 hover:underline"
                     >
-                      <option value="Spouse">Spouse</option>
-                      <option value="Parent">Parent (Mother / Father)</option>
-                      <option value="Child">Child</option>
-                      <option value="Sibling">Brother / Sister</option>
-                      <option value="Other">Other Trusted Relative</option>
-                    </select>
-                  </div>
-
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  placeholder="Full name"
+                  value={nom.name}
+                  onChange={(e) => {
+                    const copy = [...nominees];
+                    copy[idx] = { ...copy[idx], name: e.target.value };
+                    setNominees(copy);
+                  }}
+                  className={inputClass}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Relationship"
+                    value={nom.relationship}
+                    onChange={(e) => {
+                      const copy = [...nominees];
+                      copy[idx] = { ...copy[idx], relationship: e.target.value };
+                      setNominees(copy);
+                    }}
+                    className={inputClass}
+                  />
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    placeholder="Phone"
+                    value={nom.phone}
+                    onChange={(e) => {
+                      const copy = [...nominees];
+                      copy[idx] = { ...copy[idx], phone: e.target.value };
+                      setNominees(copy);
+                    }}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                      Nominee Contact Number
-                    </label>
-                    <input
-                      type="tel"
-                      maxLength={10}
-                      placeholder="9876543210"
-                      value={formData.nominee_contact}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          nominee_contact: e.target.value.replace(/\D/g, ""),
-                        })
-                      }
-                      className="mt-2 w-full rounded-2xl border border-ink/15 bg-paper py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                      Nominee Date of Birth / Age
-                    </label>
+                    <label className="text-[11px] text-muted">Date of birth</label>
                     <input
                       type="date"
-                      value={formData.nominee_dob}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          nominee_dob: e.target.value,
-                        })
-                      }
-                      className="mt-2 w-full rounded-2xl border border-ink/15 bg-paper py-3 px-4 text-sm font-medium text-ink outline-none transition focus:border-forest"
+                      value={nom.date_of_birth}
+                      onChange={(e) => {
+                        const copy = [...nominees];
+                        copy[idx] = { ...copy[idx], date_of_birth: e.target.value };
+                        setNominees(copy);
+                      }}
+                      className={inputClass}
                     />
                   </div>
-                </div>
-              </div>
-
-              {/* Instant Claim Payout Setup */}
-              <div className="rounded-2xl border border-forest/20 bg-forest/5 p-5">
-                <div className="flex items-center gap-2">
-                  <Wallet className="size-5 text-forest" />
-                  <span className="text-sm font-bold text-forest">
-                    Instant Disruption Payout Setup
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-muted">
-                  When weather disruptions (heavy rain, heatwave) hit your city, your micro-insurance payout lands directly here.
-                </p>
-
-                <div className="mt-4">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Worker UPI ID (e.g. GooglePay, PhonePe, Paytm, BHIM)
-                  </label>
-                  <div className="relative mt-2">
-                    <Smartphone className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
+                  <div>
+                    <label className="text-[11px] text-muted">Share %</label>
                     <input
-                      type="text"
-                      required
-                      placeholder="username@okhdfcbank or 9876543210@paytm"
-                      value={formData.payout_upi_id}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          payout_upi_id: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-2xl border border-ink/15 bg-paper py-3 pl-11 pr-4 text-sm font-medium text-ink outline-none transition focus:border-forest"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={100}
+                      value={nom.share_percentage}
+                      onChange={(e) => {
+                        const copy = [...nominees];
+                        copy[idx] = { ...copy[idx], share_percentage: Number(e.target.value) };
+                        setNominees(copy);
+                      }}
+                      className={inputClass}
                     />
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            ))}
+            {nominees.length < 2 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setNominees([
+                    { ...nominees[0], share_percentage: 50 },
+                    { name: "", relationship: "Parent", phone: "", date_of_birth: "", share_percentage: 50 },
+                  ])
+                }
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-forest hover:underline"
+              >
+                <Plus className="size-4" />
+                <span>Add a second person (split 100%)</span>
+              </button>
+            )}
+          </div>
+        )}
 
-          {/* Stepper Navigation Buttons */}
-          <div className="mt-8 flex items-center justify-between border-t border-ink/10 pt-6">
+        {step === 6 && (
+          <div className="space-y-4">
+            <h1 className="font-display text-xl font-bold text-ink">Review and consent</h1>
+            <div className="rounded-2xl bg-cream/50 p-4 text-sm space-y-1.5">
+              <p><span className="text-muted">Name:</span> <strong>{fullName}</strong></p>
+              <p><span className="text-muted">City & work:</span> <strong>{city} · {platforms.join(" · ")} ({partnerId})</strong></p>
+              <p><span className="text-muted">Identity check:</span> <strong>XXXX-XXXX-{aadhaarLast4}</strong></p>
+              <p><span className="text-muted">Contact person:</span> <strong>{nominees.map((n) => n.name).join(", ")}</strong></p>
+            </div>
+            <label className="flex items-start gap-3 rounded-2xl border border-ink/10 p-3.5 text-sm">
+              <input
+                type="checkbox"
+                checked={consentDataUsage}
+                onChange={(e) => setConsentDataUsage(e.target.checked)}
+                className="mt-1 size-4 accent-forest"
+              />
+              <span>
+                I agree to let GIG-Guard use my profile, selfie, and weekly work details only to check eligibility, set my weekly price, and send payouts.
+              </span>
+            </label>
+            <label className="flex items-start gap-3 rounded-2xl border border-ink/10 p-3.5 text-sm">
+              <input
+                type="checkbox"
+                checked={consentRetention}
+                onChange={(e) => setConsentRetention(e.target.checked)}
+                className="mt-1 size-4 accent-forest"
+              />
+              <span>
+                I understand my details are kept while my account is active and for up to 3 years after, and I can ask to delete my data anytime.
+              </span>
+            </label>
+          </div>
+        )}
+
+        {step === 7 && (
+          <div className="space-y-4 text-center">
+            <ShieldCheck className="mx-auto size-12 text-forest" />
+            <h1 className="font-display text-xl font-bold text-ink">Ready to send?</h1>
+            <p className="text-sm text-muted">
+              Our team will review your selfie, partner screenshot, and details. It usually takes less than a day.
+            </p>
+            <Button
+              type="button"
+              onClick={handleFinalSubmit}
+              disabled={saving}
+              className="w-full justify-center py-3.5 text-base"
+            >
+              {saving ? <LoaderCircle className="size-4 animate-spin" /> : null}
+              <span>Send my profile for review</span>
+            </Button>
+          </div>
+        )}
+
+        {step < 7 && (
+          <div className="mt-8 flex items-center justify-between gap-3">
             {step > 1 ? (
               <button
                 type="button"
-                onClick={() => setStep(step - 1)}
-                className="inline-flex items-center gap-2 rounded-2xl border border-ink/15 bg-paper px-5 py-2.5 text-xs font-semibold text-ink hover:bg-cream/40"
+                onClick={() => setStep((s) => Math.max(1, s - 1))}
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-ink/15 px-4 py-3 text-sm font-semibold text-ink hover:bg-cream"
               >
                 <ArrowLeft className="size-4" />
                 <span>Back</span>
@@ -1124,42 +1026,13 @@ export default function OnboardingPage() {
             ) : (
               <div />
             )}
-
-            {step < 4 ? (
-              <Button
-                type="button"
-                onClick={() => {
-                  if (validateStep(step)) {
-                    setStep(step + 1);
-                  }
-                }}
-                className="justify-center text-xs"
-              >
-                <span>Continue to Step {step + 1}</span>
-                <ArrowRight className="size-4" />
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                disabled={loading}
-                onClick={handleFinalSubmit}
-                className="justify-center text-xs"
-              >
-                {loading ? (
-                  <>
-                    <LoaderCircle className="size-4 animate-spin" />
-                    <span>Activating GIGGuard Protection...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Complete Onboarding & View Quote</span>
-                    <Sparkles className="size-4" />
-                  </>
-                )}
-              </Button>
-            )}
+            <Button type="button" onClick={saveAndNext} disabled={saving} className="px-6 py-3 text-sm">
+              {saving ? <LoaderCircle className="size-4 animate-spin" /> : null}
+              <span>Save & continue</span>
+              <ArrowRight className="size-4" />
+            </Button>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -1,19 +1,26 @@
 import { clearAuthUser, getAuthUser } from "@/lib/storage";
 import type {
   AdminAnalytics,
+  AdminVerificationsResponse,
   AuthResponse,
   BackendClaim,
   BackendPayout,
+  CheckinRecord,
+  CheckinSubmitPayload,
+  CheckinSubmitResponse,
   ClaimReviewItem,
   LoginCredentials,
   PolicyQuote,
   PolicyRecord,
   PricingEstimate,
   PricingRequest,
+  ProfileStatusResponse,
   RegisterPayload,
   SignUpPayload,
   SimulateRequest,
   SimulateResponse,
+  Stage1SignUpPayload,
+  V2QuoteResponse,
   Worker,
   WorkerCreate,
   WorkerOnboardingPayload,
@@ -307,4 +314,183 @@ export function simulateDisruption(
       json: payload,
     },
   );
+}
+
+// ---------------------------------------------------------------------------
+// V2 Specification API Functions
+// ---------------------------------------------------------------------------
+
+export function signupStage1(payload: Stage1SignUpPayload) {
+  return request<AuthResponse>("/auth/signup", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export function getProfileStatus(signal?: AbortSignal) {
+  return request<ProfileStatusResponse>("/profile/status", { signal });
+}
+
+export function saveActivationStep(
+  step: number | string,
+  payload: Record<string, unknown>,
+) {
+  return request<ProfileStatusResponse>(`/profile/activation/${step}`, {
+    method: "PUT",
+    json: payload,
+  });
+}
+
+export function sendPhoneOtp(phoneNumber: string) {
+  return request<{ sent: boolean; message: string; demo_code: string }>(
+    "/profile/phone/send",
+    {
+      method: "POST",
+      json: { phone_number: phoneNumber },
+    },
+  );
+}
+
+export function verifyPhoneOtp(phoneNumber: string, code: string) {
+  return request<{ verified: boolean; phone_number: string }>(
+    "/profile/phone/verify",
+    {
+      method: "POST",
+      json: { phone_number: phoneNumber, code },
+    },
+  );
+}
+
+export function verifyAadhaarV2(aadhaarNumber: string, otp?: string) {
+  return request<{
+    otp_sent: boolean;
+    verified: boolean;
+    masked_aadhaar: string;
+    aadhaar_last4: string;
+    message: string;
+    demo_otp?: string;
+  }>("/profile/aadhaar/verify", {
+    method: "POST",
+    json: otp ? { aadhaar_number: aadhaarNumber, otp } : { aadhaar_number: aadhaarNumber },
+  });
+}
+
+export function uploadSelfieV2(dataUrl: string) {
+  return request<{ uploaded: boolean; selfie_ref: string; quality: Record<string, unknown> }>(
+    "/profile/selfie",
+    {
+      method: "POST",
+      json: { data_url: dataUrl },
+    },
+  );
+}
+
+export function uploadPlatformProofV2(dataUrl: string) {
+  return request<{ uploaded: boolean; platform_proof_ref: string; quality: Record<string, unknown> }>(
+    "/profile/platform-proof",
+    {
+      method: "POST",
+      json: { data_url: dataUrl },
+    },
+  );
+}
+
+export function submitActivationProfile() {
+  return request<ProfileStatusResponse>("/profile/submit", {
+    method: "POST",
+  });
+}
+
+export function requestDataDeletion() {
+  return request<{ requested: boolean; requested_at: string; message: string }>(
+    "/profile/deletion-request",
+    {
+      method: "POST",
+    },
+  );
+}
+
+export function requestSupportCallback(payload: {
+  phone_number?: string;
+  screen?: string;
+  note?: string;
+}) {
+  return request<{
+    id: string;
+    expected_callback_window: string;
+    message: string;
+  }>("/support/callback", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export function submitWeeklyCheckin(payload: CheckinSubmitPayload) {
+  return request<CheckinSubmitResponse>("/checkins", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export function getWorkerCheckins(workerId: string, signal?: AbortSignal) {
+  return request<CheckinRecord[]>(
+    `/checkins/worker/${encodeURIComponent(workerId)}`,
+    { signal },
+  );
+}
+
+export function getDefaultCheckinWeek(signal?: AbortSignal) {
+  return request<{ week_start: string; week_end: string }>(
+    "/checkins/default-week",
+    { signal },
+  );
+}
+
+export function getV2Quote(workerId: string, signal?: AbortSignal) {
+  return request<V2QuoteResponse>(
+    `/pricing/quote/${encodeURIComponent(workerId)}`,
+    { signal },
+  );
+}
+
+export function getAdminVerifications(signal?: AbortSignal) {
+  return request<AdminVerificationsResponse>("/admin/verifications", {
+    signal,
+  });
+}
+
+export function decideVerification(
+  workerId: string,
+  decision: "approve" | "ask_for_change" | "reject",
+  reason?: string,
+) {
+  return request<{
+    worker_id: string;
+    verification_status: string;
+    reason: string | null;
+    decided_at: string;
+  }>(`/admin/verifications/${encodeURIComponent(workerId)}/decision`, {
+    method: "POST",
+    json: { decision, reason },
+  });
+}
+
+export function decideCheckin(
+  checkinId: string,
+  decision: "approve" | "ask_for_change" | "reject",
+  reason?: string,
+) {
+  return request<{
+    checkin_id: string;
+    review_status: string;
+    reason: string | null;
+    decided_at: string;
+  }>(`/admin/checkins/${encodeURIComponent(checkinId)}/decision`, {
+    method: "POST",
+    json: { decision, reason },
+  });
+}
+
+export function getPrivateFileUrl(ref: string): string {
+  return `${API_BASE}/admin/files/${ref}`;
 }

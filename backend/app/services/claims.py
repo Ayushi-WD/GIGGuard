@@ -1,6 +1,6 @@
 """Creates disruption events and auto-generated claims."""
 
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -13,10 +13,33 @@ from app.models import (
     Payout,
     Policy,
     PolicyStatus,
+    WeeklyCheckin,
     Worker,
 )
 from app.services.fraud import evaluate_and_score_claim
 from app.services.trigger import calculate_payout, severity_pct
+
+
+def _latest_income(db: Session, worker: Worker):
+    latest = db.scalar(
+        select(WeeklyCheckin)
+        .where(WeeklyCheckin.worker_id == worker.id)
+        .order_by(WeeklyCheckin.week_start.desc(), WeeklyCheckin.created_at.desc())
+    )
+    if latest is not None and latest.checked_income_used > 0:
+        return latest.checked_income_used
+    return worker.average_daily_income
+
+
+def _has_recent_checkin(db: Session, worker_id, today: date) -> bool:
+    cutoff = today - timedelta(days=14)
+    row = db.scalar(
+        select(WeeklyCheckin).where(
+            WeeklyCheckin.worker_id == worker_id,
+            WeeklyCheckin.week_end >= cutoff,
+        )
+    )
+    return row is not None
 
 
 def settle_claim(db: Session, claim: Claim) -> None:
@@ -86,14 +109,17 @@ def trigger_event(
 
     claims: list[Claim] = []
     for worker, policy in rows:
+        income = _latest_income(db, worker)
+        missing_checkin = worker.is_v2_profile and not _has_recent_checkin(db, worker.id, today)
+        claim_status = ClaimStatus.ON_HOLD if missing_checkin else ClaimStatus.PENDING
         claim = Claim(
             policy_id=policy.id,
             worker_id=worker.id,
             event_id=event.id,
             payout_amount=calculate_payout(
-                worker.average_daily_income, pct, duration_hours, concurrent
+                income, pct, duration_hours, concurrent
             ),
-            status=ClaimStatus.PENDING,
+            status=claim_status,
         )
         db.add(claim)
         claims.append(claim)
@@ -101,6 +127,8 @@ def trigger_event(
 
     if auto_approve:
         for claim in claims:
+            if claim.status == ClaimStatus.ON_HOLD:
+                continue
             score = evaluate_and_score_claim(db, claim, event)
             claim.fraud_score = score
             settle_claim(db, claim)

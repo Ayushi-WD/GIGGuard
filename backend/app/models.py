@@ -24,6 +24,21 @@ class UserRole(str, Enum):
     WORKER = "worker"
 
 
+class ProfileStatus(str, Enum):
+    ACCOUNT_CREATED = "account_created"
+    IN_PROGRESS = "in_progress"
+    UNDER_REVIEW = "under_review"
+    ACTIVE = "active"
+    NEEDS_ATTENTION = "needs_attention"
+    REJECTED = "rejected"
+
+
+class CheckinResult(str, Enum):
+    LOOKS_GOOD = "looks_good"
+    SMALL_NOTE = "small_note"
+    NEEDS_QUICK_LOOK = "needs_quick_look"
+
+
 class INRAmount(TypeDecorator):
     """Decimal rupees in Python
     integer paise in SQLite
@@ -99,6 +114,22 @@ class Worker(Base):
     nominee_dob: Mapped[str | None] = mapped_column(String(20), nullable=True)
     payout_upi_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
+    # V2 activation profile fields
+    date_of_birth: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    gender: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    months_on_platform: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    partner_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    aadhaar_result: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    selfie_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    platform_proof_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    verification_status: Mapped[ProfileStatus] = mapped_column(
+        _enum_column(ProfileStatus), nullable=False, default=ProfileStatus.ACTIVE
+    )
+    verification_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    consent_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_v2_profile: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
 
 
 class User(Base):
@@ -113,6 +144,15 @@ class User(Base):
     worker_id: Mapped[UUID | None] = mapped_column(
         Uuid, ForeignKey("workers.id", ondelete="SET NULL"), nullable=True
     )
+    full_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    profile_status: Mapped[ProfileStatus] = mapped_column(
+        _enum_column(ProfileStatus), nullable=False, default=ProfileStatus.ACCOUNT_CREATED
+    )
+    activation_step: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    activation_data: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False,
         default=lambda: datetime.now(timezone.utc),
@@ -141,6 +181,7 @@ class PolicyStatus(str, Enum):
 
 class ClaimStatus(str, Enum):
     PENDING = "pending"    # created by trigger engine, waiting for fraud check
+    ON_HOLD = "on_hold"    # waiting for worker's weekly income check-in
     APPROVED = "approved"  # fraud score < 30
     REVIEW = "review"      # fraud score 30-60
     REJECTED = "rejected"  # fraud score > 60
@@ -159,6 +200,13 @@ class Policy(Base):
     week_end: Mapped[date] = mapped_column(Date, nullable=False)
     premium: Mapped[Decimal] = mapped_column(INRAmount(), nullable=False)
     risk_score: Mapped[float] = mapped_column(Float, nullable=False)
+    risk_part: Mapped[Decimal | None] = mapped_column(INRAmount(), nullable=True)
+    earnings_part: Mapped[Decimal | None] = mapped_column(INRAmount(), nullable=True)
+    hours_part: Mapped[Decimal | None] = mapped_column(INRAmount(), nullable=True)
+    discount_part: Mapped[Decimal | None] = mapped_column(INRAmount(), nullable=True)
+    checkin_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("weekly_checkins.id", ondelete="SET NULL"), nullable=True
+    )
     status: Mapped[PolicyStatus] = mapped_column(
         _enum_column(PolicyStatus), nullable=False, default=PolicyStatus.ACTIVE
     )
@@ -255,6 +303,98 @@ class Review(Base):
     rating: Mapped[int] = mapped_column(Integer, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     on_time: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+# ---------------------------------------------------------------------------
+# V2 tables: nominees, weekly check-ins, audit logs, callbacks
+# ---------------------------------------------------------------------------
+
+class Nominee(Base):
+    """Person we can contact if the worker cannot be reached."""
+    __tablename__ = "nominees"
+    __table_args__ = (CheckConstraint("share_percentage >= 1 AND share_percentage <= 100", name="valid_nominee_share"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    worker_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("workers.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    relationship: Mapped[str] = mapped_column(String(50), nullable=False)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False)
+    date_of_birth: Mapped[str] = mapped_column(String(20), nullable=False)
+    share_percentage: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class WeeklyCheckin(Base):
+    """Weekly income check-in required before each week of cover."""
+    __tablename__ = "weekly_checkins"
+    __table_args__ = (
+        CheckConstraint("days_worked >= 0 AND days_worked <= 7", name="valid_days_worked"),
+        CheckConstraint("average_hours_per_day >= 1 AND average_hours_per_day <= 16", name="valid_hours_per_day"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    worker_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("workers.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    week_start: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    week_end: Mapped[date] = mapped_column(Date, nullable=False)
+    days_worked: Mapped[int] = mapped_column(Integer, nullable=False)
+    lowest_day_earnings: Mapped[Decimal] = mapped_column(INRAmount(), nullable=False)
+    highest_day_earnings: Mapped[Decimal] = mapped_column(INRAmount(), nullable=False)
+    total_earned: Mapped[Decimal] = mapped_column(INRAmount(), nullable=False)
+    average_hours_per_day: Mapped[float] = mapped_column(Float, nullable=False)
+    earnings_screenshot_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    checks_passed: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    result: Mapped[CheckinResult] = mapped_column(
+        _enum_column(CheckinResult), nullable=False, default=CheckinResult.LOOKS_GOOD
+    )
+    checked_income_used: Mapped[Decimal] = mapped_column(INRAmount(), nullable=False)
+    review_status: Mapped[str] = mapped_column(String(30), nullable=False, default="auto")
+    reviewed_by: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AuditLog(Base):
+    """Audit trail for admin views, verification decisions, and deletion requests."""
+    __tablename__ = "audit_logs"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    actor_user_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    action: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class CallbackRequest(Base):
+    """Call-back request from the 'Talk to someone' button."""
+    __tablename__ = "callback_requests"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    worker_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    phone_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    screen: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expected_callback_window: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="Within 2 hours (9 AM - 8 PM)"
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )

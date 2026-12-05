@@ -1,6 +1,9 @@
 export const PLATFORMS = ["Swiggy", "Zomato", "Zepto"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
+export const OTHER_PLATFORM_LABEL = "Others";
+export type CustomPlatform = string;
+
 export const LOCATION_RISKS = ["low", "medium", "high"] as const;
 export type LocationRisk = (typeof LOCATION_RISKS)[number];
 
@@ -126,13 +129,19 @@ export interface PolicyRecord {
   pricing_method?: string;
 }
 
-export type BackendClaimStatus = "pending" | "approved" | "review" | "rejected";
+export type BackendClaimStatus =
+  | "pending"
+  | "on_hold"
+  | "approved"
+  | "review"
+  | "rejected";
 
 export const CLAIM_STATUS_DISPLAY: Record<BackendClaimStatus, string> = {
   pending: "Checking",
-  approved: "Approved",
-  review: "Under review",
-  rejected: "Rejected",
+  on_hold: "Waiting for weekly details",
+  approved: "Money sent",
+  review: "Person checking",
+  rejected: "Couldn't pay automatically",
 };
 
 export interface BackendClaim {
@@ -243,6 +252,146 @@ export interface AdminAnalytics {
   loss_ratio: number;
   fraud_rate: number;
   city_breakdown: Array<{ city: string; workers: number; claims: number }>;
+}
+
+// ---------------------------------------------------------------------------
+// V2 Specification Types
+// ---------------------------------------------------------------------------
+
+export type ProfileStatus =
+  | "account_created"
+  | "in_progress"
+  | "under_review"
+  | "active"
+  | "needs_attention"
+  | "rejected";
+
+export interface Stage1SignUpPayload {
+  full_name?: string;
+  email: string;
+  password: string;
+}
+
+export interface NomineeInput {
+  name: string;
+  relationship: string;
+  phone: string;
+  date_of_birth: string;
+  share_percentage: number;
+}
+
+export interface ProfileStatusResponse {
+  profile_status: ProfileStatus;
+  activation_step: number;
+  next_step_name: string;
+  worker_id: string | null;
+  full_name: string | null;
+  email: string | null;
+  status_reason: string | null;
+  saved_data: Record<string, unknown>;
+  supported_cities: string[];
+}
+
+export interface V2PriceBreakdown {
+  risk_part: string | number;
+  earnings_part: string | number;
+  hours_part: string | number;
+  steady_week_discount: string | number;
+  total: string | number;
+  checked_income: string | number;
+  hours_per_day: string | number;
+  clean_weeks_streak: number;
+}
+
+export interface V2QuoteResponse {
+  worker_id: string;
+  risk_score: string | number;
+  weekly_premium: string | number;
+  pricing_method: string;
+  breakdown?: V2PriceBreakdown | null;
+}
+
+export type CheckinResult = "looks_good" | "small_note" | "needs_quick_look";
+
+export interface CheckinRecord {
+  id: string;
+  worker_id: string;
+  week_start: string;
+  week_end: string;
+  days_worked: number;
+  lowest_day_earnings: string;
+  highest_day_earnings: string;
+  total_earned: string;
+  average_hours_per_day: number;
+  earnings_screenshot_ref: string | null;
+  checks_passed: string[];
+  notes: string[];
+  result: CheckinResult;
+  checked_income_used: string;
+  review_status: string;
+  review_note: string | null;
+  created_at: string;
+}
+
+export interface CheckinSubmitPayload {
+  worker_id: string;
+  week_start?: string;
+  days_worked: number;
+  lowest_day_earnings: number;
+  highest_day_earnings: number;
+  total_earned?: number;
+  average_hours_per_day: number;
+  earnings_screenshot_data_url?: string;
+}
+
+export interface CheckinSubmitResponse {
+  checkin: CheckinRecord;
+  checks: Array<{ step: number; label: string; passed: boolean }>;
+  result: CheckinResult;
+  notes: string[];
+  price: V2QuoteResponse;
+  released_claims: number;
+}
+
+export interface VerificationQueueProfile {
+  worker_id: string;
+  full_name: string;
+  city: string;
+  platform: string;
+  partner_id: string | null;
+  months_on_platform: number | null;
+  phone_number: string | null;
+  email: string | null;
+  date_of_birth: string | null;
+  aadhaar_last4: string | null;
+  aadhaar_result: string | null;
+  selfie_ref: string | null;
+  platform_proof_ref: string | null;
+  verification_status: ProfileStatus;
+  created_at: string;
+  is_oldest: boolean;
+  overdue_24h: boolean;
+  nominees: NomineeInput[];
+}
+
+export interface FlaggedCheckinItem {
+  checkin_id: string;
+  worker_id: string;
+  worker_name: string;
+  city: string;
+  week_start: string;
+  week_end: string;
+  days_worked: number;
+  total_earned: string;
+  checked_income_used: string;
+  notes: string[];
+  review_status: string;
+  created_at: string;
+}
+
+export interface AdminVerificationsResponse {
+  profiles: VerificationQueueProfile[];
+  checkins: FlaggedCheckinItem[];
 }
 
 

@@ -24,6 +24,7 @@ import {
 
 import { PageHeader } from "@/components/page-header";
 import { SignInPrompt } from "@/components/sign-in-prompt";
+import { AdminVerificationQueue } from "@/components/v2/admin-verification-queue";
 import { Button, ButtonLink } from "@/components/ui/button";
 import {
   EmptyState,
@@ -286,6 +287,10 @@ export default function AdminPage() {
           </>
         }
       />
+
+      <div className="mt-8">
+        <AdminVerificationQueue />
+      </div>
 
       {loading ? (
         <div className="mt-8">

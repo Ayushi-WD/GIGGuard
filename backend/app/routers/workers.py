@@ -12,7 +12,7 @@ from app.auth_utils import create_token
 from app.database import get_db
 from app.models import Platform, User, Worker
 from app.schemas import AuthResponse, WorkerCreate, WorkerOnboardingRequest, WorkerResponse
-from app.security import get_current_user
+from app.security import get_current_user, require_admin, require_self_or_admin
 
 router = APIRouter(prefix="/workers", tags=["Workers"])
 DatabaseSession = Annotated[Session, Depends(get_db)]
@@ -105,12 +105,12 @@ def register_worker(payload: WorkerCreate, db: DatabaseSession):
     return worker
 
 
-@router.get("", response_model=list[WorkerResponse])
+@router.get("", response_model=list[WorkerResponse], dependencies=[Depends(require_admin)])
 def list_workers(db: DatabaseSession):
     return db.scalars(select(Worker).order_by(Worker.created_at, Worker.id)).all()
 
 
-@router.get("/{worker_id}", response_model=WorkerResponse)
+@router.get("/{worker_id}", response_model=WorkerResponse, dependencies=[Depends(require_self_or_admin)])
 def get_worker(worker_id: UUID, db: DatabaseSession):
     worker = db.get(Worker, worker_id)
     if worker is None:

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User, Worker
-from app.pricing_schemas import PricingRequest, PricingResponse, QuoteResponse
+from app.pricing_schemas import PriceBreakdownOut, PricingRequest, PricingResponse, QuoteResponse
 from app.security import ensure_self_or_admin, get_current_user
 from app.services.policy_pricing import quote_policy
 from app.services.pricing import calculate_premium
@@ -46,9 +46,22 @@ def quote_for_worker(
     if worker is None:
         raise HTTPException(status_code=404, detail="Worker not found")
     quote = quote_policy(db, worker)
+    breakdown_out = None
+    if quote.breakdown is not None:
+        breakdown_out = PriceBreakdownOut(
+            risk_part=quote.breakdown.risk_part,
+            earnings_part=quote.breakdown.earnings_part,
+            hours_part=quote.breakdown.hours_part,
+            steady_week_discount=quote.breakdown.steady_week_discount,
+            total=quote.breakdown.total_premium,
+            checked_income=quote.breakdown.checked_income,
+            hours_per_day=quote.breakdown.hours_per_day,
+            clean_weeks_streak=quote.breakdown.clean_weeks_streak,
+        )
     return QuoteResponse(
         worker_id=worker.id,
         risk_score=quote.risk_score,
         weekly_premium=quote.premium,
         pricing_method=quote.method,
+        breakdown=breakdown_out,
     )

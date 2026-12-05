@@ -14,26 +14,24 @@ import {
 } from "lucide-react";
 
 import { AuthError } from "@/components/auth/auth-error";
+import { TalkToSomeoneButton } from "@/components/talk-to-someone";
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/use-auth";
+import { ApiError, signupStage1 } from "@/lib/api";
+import { saveAuthUser } from "@/lib/storage";
 
 const inputClass =
   "w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 text-sm font-medium text-ink outline-none transition placeholder:text-muted/60 focus:border-forest focus:bg-paper focus:ring-2 focus:ring-forest/15";
 
 export function SignupForm({
-  redirectPath,
   onSwitch,
 }: {
-  redirectPath: string | null;
+  redirectPath?: string | null;
   onSwitch: () => void;
 }) {
   const router = useRouter();
-  const { register } = useAuth();
   const [form, setForm] = useState({
     email: "",
     password: "",
-    confirmPassword: "",
   });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -43,41 +41,38 @@ export function SignupForm({
     event.preventDefault();
     setError(null);
 
-    const emailTrimmed = form.email.trim();
-    if (!emailTrimmed) {
-      setError("Please enter your email address.");
-      return;
-    }
-    if (!emailTrimmed.includes("@") || !emailTrimmed.includes(".")) {
+    const emailTrimmed = form.email.trim().toLowerCase();
+    if (!emailTrimmed || !emailTrimmed.includes("@") || !emailTrimmed.includes(".")) {
       setError("Please enter a valid email address.");
       return;
     }
-    if (form.password.length < 6) {
-      setError("Password must be at least 6 characters long.");
-      return;
-    }
-    if (form.password !== form.confirmPassword) {
-      setError("Passwords do not match.");
+    if (form.password.length < 8) {
+      setError("Please use at least 8 characters for your password.");
       return;
     }
 
     setLoading(true);
     try {
-      await register({
+      const res = await signupStage1({
         email: emailTrimmed,
         password: form.password,
-        confirm_password: form.confirmPassword,
       });
-
-      // Immediate redirect to guided onboarding
-      router.push("/onboarding");
+      saveAuthUser({
+        id: res.user.id,
+        username: res.user.username,
+        role: res.user.role,
+        worker_id: res.user.worker_id,
+        worker: res.worker,
+        token: res.token,
+      });
+      router.push("/welcome");
     } catch (caught) {
       setError(
         caught instanceof ApiError
           ? caught.message
           : caught instanceof Error
             ? caught.message
-            : "Could not create account. Please try again.",
+            : "Could not create your account. Want to try again?",
       );
     } finally {
       setLoading(false);
@@ -95,10 +90,10 @@ export function SignupForm({
         <div className="mb-6 rounded-2xl border border-forest/15 bg-forest/5 p-4 text-xs text-forest">
           <div className="flex items-center gap-2 font-semibold">
             <Sparkles className="size-4" />
-            <span>Fast, Low-Friction Signup</span>
+            <span>Let&apos;s get you set up. It takes about 2 minutes.</span>
           </div>
           <p className="mt-1 text-muted">
-            Create your account with just email and password. You will complete your gig delivery profile, identity verification, and nominee setup in the next step.
+            Just your email and a password to start. You&apos;ll add your name, work, and identity details in the next step.
           </p>
         </div>
 
@@ -135,7 +130,7 @@ export function SignupForm({
               htmlFor="signup-password"
               className="block text-xs font-semibold uppercase tracking-wider text-muted"
             >
-              Set Password
+              Password (at least 8 characters)
             </label>
             <div className="relative mt-2">
               <Lock
@@ -146,7 +141,7 @@ export function SignupForm({
                 id="signup-password"
                 type={showPassword ? "text" : "password"}
                 required
-                minLength={6}
+                minLength={8}
                 autoComplete="new-password"
                 value={form.password}
                 onChange={(event) =>
@@ -155,7 +150,7 @@ export function SignupForm({
                     password: event.target.value,
                   }))
                 }
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
                 className={`${inputClass} pl-11 pr-11`}
               />
               <button
@@ -172,42 +167,14 @@ export function SignupForm({
               </button>
             </div>
           </div>
-
-          <div>
-            <label
-              htmlFor="signup-confirm-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-muted"
-            >
-              Confirm Password
-            </label>
-            <div className="relative mt-2">
-              <Lock
-                aria-hidden="true"
-                className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted"
-              />
-              <input
-                id="signup-confirm-password"
-                type={showPassword ? "text" : "password"}
-                required
-                minLength={6}
-                autoComplete="new-password"
-                value={form.confirmPassword}
-                onChange={(event) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    confirmPassword: event.target.value,
-                  }))
-                }
-                placeholder="Re-enter your password"
-                className={`${inputClass} pl-11 pr-4`}
-              />
-            </div>
-          </div>
         </div>
 
-        <div className="mt-4 flex items-center gap-2 text-xs text-muted">
-          <Shield className="size-3.5 text-forest" />
-          <span>Your data is protected under IRDAI micro-insurance privacy protocols.</span>
+        <div className="mt-4 flex items-center justify-between gap-2 text-xs text-muted">
+          <div className="flex items-center gap-2">
+            <Shield className="size-3.5 text-forest" />
+            <span>Your details stay private.</span>
+          </div>
+          <TalkToSomeoneButton screen="signup" />
         </div>
 
         <Button
@@ -222,14 +189,14 @@ export function SignupForm({
             </>
           ) : (
             <>
-              <span>Create Account & Continue</span>
+              <span>Create Account</span>
               <ArrowRight className="size-4" />
             </>
           )}
         </Button>
 
         <p className="mt-4 text-center text-xs text-muted">
-          Already registered?{" "}
+          Already have an account?{" "}
           <button
             type="button"
             onClick={onSwitch}

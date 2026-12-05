@@ -16,6 +16,7 @@ import {
 import { Logo } from "@/components/logo";
 import { buttonClasses } from "@/components/ui/button";
 import { cn, initials } from "@/lib/format";
+import { LanguageToggle } from "@/lib/i18n";
 import { useAuth } from "@/lib/use-auth";
 
 type NavLink = { href: string; label: string };
@@ -74,8 +75,9 @@ export function SiteHeader() {
   } else {
     navLinks = [
       { href: dashboardHref, label: "Dashboard" },
+      { href: "/checkin", label: "Weekly Check-in" },
       { href: "/policy", label: "Protection & Claims" },
-      { href: premiumHref, label: "Premium Calculator" },
+      { href: premiumHref, label: "Weekly Price" },
       { href: "/about#faq", label: "Help" },
     ];
   }
@@ -163,6 +165,7 @@ export function SiteHeader() {
               </button>
             </>
           )}
+          <LanguageToggle />
         </div>
 
         <button

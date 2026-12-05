@@ -8,10 +8,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Worker
+from app.models import WeeklyCheckin, Worker
 from app.services.band_pricing import band_premium
+from app.services.checkins import clean_weeks_streak
+from app.services.pricing_v2 import V2PriceBreakdown, calculate_v2_premium
 from app.services.risk import predict_score
 from app.services.risk_inputs import build_risk_features
 
@@ -22,8 +25,10 @@ FALLBACK_METHOD = "rule_based_fallback"
 @dataclass(frozen=True)
 class PolicyQuote:
     risk_score: Decimal   # 0-100
-    premium: Decimal      # 49-99
+    premium: Decimal      # 35-110 (V2) or 49-99 (legacy)
     method: str
+    breakdown: V2PriceBreakdown | None = None
+    checkin_id: object | None = None
 
 
 def fallback_score(features: dict) -> float:
@@ -53,4 +58,39 @@ def quote_policy(db: Session, worker: Worker, today: date | None = None) -> Poli
 
     score = min(max(score, 0.0), 100.0)
     risk = Decimal(str(round(score, 4)))
-    return PolicyQuote(risk_score=risk, premium=band_premium(risk), method=method)
+
+    latest_checkin = db.scalar(
+        select(WeeklyCheckin)
+        .where(WeeklyCheckin.worker_id == worker.id)
+        .order_by(WeeklyCheckin.week_start.desc(), WeeklyCheckin.created_at.desc())
+    )
+    if latest_checkin is not None:
+        streak = clean_weeks_streak(db, worker.id)
+        v2 = calculate_v2_premium(
+            risk_score=risk,
+            checked_income=latest_checkin.checked_income_used,
+            hours_per_day=latest_checkin.average_hours_per_day,
+            clean_weeks_streak=streak,
+        )
+        return PolicyQuote(
+            risk_score=risk,
+            premium=v2.total_premium,
+            method=method,
+            breakdown=v2,
+            checkin_id=latest_checkin.id,
+        )
+
+    # Legacy worker without a weekly check-in: preserve 49-99 band pricing + return V2 breakdown preview
+    v2_preview = calculate_v2_premium(
+        risk_score=risk,
+        checked_income=worker.average_daily_income,
+        hours_per_day=worker.working_hours or 6.0,
+        clean_weeks_streak=0,
+    )
+    return PolicyQuote(
+        risk_score=risk,
+        premium=band_premium(risk),
+        method=method,
+        breakdown=v2_preview,
+        checkin_id=None,
+    )

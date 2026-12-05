@@ -1,0 +1,14 @@
+.git
+.pytest_cache
+**/.pytest_cache
+**/__pycache__
+**/.venv
+**/venv
+frontend/
+backend/gig_guard.db
+backend/.env
+backend/.env.*
+backend/private_storage/
+ml_models/data/
+ml_models/artifacts/
+fraud_engine/data/

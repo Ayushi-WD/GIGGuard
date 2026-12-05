@@ -9,7 +9,7 @@ try:
 except ImportError:
     load_dotenv = None
 from fastapi import Request
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -54,3 +54,71 @@ def make_session_factory(engine):
 def get_db(request: Request):
     with request.app.state.session_factory() as session:
         yield session
+
+
+def ensure_schema_migrations(engine) -> None:
+    """Add new V2 columns to existing SQLite/Postgres tables if missing."""
+    inspector = inspect(engine)
+    migrations: dict[str, list[tuple[str, str]]] = {
+        "users": [
+            ("full_name", "VARCHAR(150)"),
+            ("email", "VARCHAR(150)"),
+            ("profile_status", "VARCHAR(30) NOT NULL DEFAULT 'account_created'"),
+            ("activation_step", "INTEGER NOT NULL DEFAULT 1"),
+            ("activation_data", "TEXT"),
+            ("status_reason", "TEXT"),
+            ("deletion_requested_at", "DATETIME"),
+        ],
+        "workers": [
+            ("phone_number", "VARCHAR(20)"),
+            ("marital_status", "VARCHAR(20)"),
+            ("email", "VARCHAR(150)"),
+            ("aadhaar_last4", "VARCHAR(4)"),
+            ("aadhaar_verified", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("selfie_verified", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("selfie_data_url", "TEXT"),
+            ("platform_id_url", "TEXT"),
+            ("min_daily_income", "BIGINT"),
+            ("max_daily_income", "BIGINT"),
+            ("working_hours", "FLOAT"),
+            ("employment_type", "VARCHAR(20)"),
+            ("vehicle_type", "VARCHAR(50)"),
+            ("platforms_list", "VARCHAR(255)"),
+            ("nominee_name", "VARCHAR(150)"),
+            ("nominee_relationship", "VARCHAR(50)"),
+            ("nominee_contact", "VARCHAR(20)"),
+            ("nominee_dob", "VARCHAR(20)"),
+            ("payout_upi_id", "VARCHAR(100)"),
+            ("date_of_birth", "VARCHAR(20)"),
+            ("gender", "VARCHAR(40)"),
+            ("months_on_platform", "INTEGER"),
+            ("partner_id", "VARCHAR(100)"),
+            ("aadhaar_result", "VARCHAR(50)"),
+            ("selfie_ref", "VARCHAR(255)"),
+            ("platform_proof_ref", "VARCHAR(255)"),
+            ("verification_status", "VARCHAR(30) NOT NULL DEFAULT 'active'"),
+            ("verification_date", "DATETIME"),
+            ("verification_note", "TEXT"),
+            ("consent_accepted_at", "DATETIME"),
+            ("is_v2_profile", "BOOLEAN NOT NULL DEFAULT 0"),
+        ],
+        "policies": [
+            ("risk_part", "BIGINT"),
+            ("earnings_part", "BIGINT"),
+            ("hours_part", "BIGINT"),
+            ("discount_part", "BIGINT"),
+            ("checkin_id", "CHAR(32)"),
+        ],
+        "weekly_checkins": [
+            ("review_note", "TEXT"),
+        ],
+    }
+
+    with engine.begin() as conn:
+        for table, columns in migrations.items():
+            if not inspector.has_table(table):
+                continue
+            existing = {col["name"] for col in inspector.get_columns(table)}
+            for col_name, col_type in columns:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}"))

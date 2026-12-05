@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.models import Platform, UserRole
+from app.models import Platform, ProfileStatus, UserRole
 
 
 class WorkerCreate(BaseModel):
@@ -50,6 +50,17 @@ class WorkerResponse(BaseModel):
     nominee_contact: str | None = None
     nominee_dob: str | None = None
     payout_upi_id: str | None = None
+    date_of_birth: str | None = None
+    gender: str | None = None
+    months_on_platform: int | None = None
+    partner_id: str | None = None
+    aadhaar_result: str | None = None
+    selfie_ref: str | None = None
+    platform_proof_ref: str | None = None
+    verification_status: ProfileStatus = ProfileStatus.ACTIVE
+    verification_date: datetime | None = None
+    verification_note: str | None = None
+    is_v2_profile: bool = False
 
     @field_validator("created_at")
     @classmethod
@@ -83,6 +94,17 @@ class WorkerOnboardingRequest(BaseModel):
     nominee_contact: str | None = None
     nominee_dob: str | None = None
     payout_upi_id: str | None = None
+    date_of_birth: str | None = None
+    gender: str | None = None
+    months_on_platform: int | None = None
+    partner_id: str | None = None
+    aadhaar_result: str | None = None
+    selfie_ref: str | None = None
+    platform_proof_ref: str | None = None
+    verification_status: ProfileStatus = ProfileStatus.ACTIVE
+    verification_date: datetime | None = None
+    verification_note: str | None = None
+    is_v2_profile: bool = False
 
 
 class RegisterRequest(BaseModel):
@@ -128,13 +150,14 @@ class UserLogin(BaseModel):
 class UserSignUp(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    username: str = Field(min_length=3, max_length=100)
+    username: str | None = Field(default=None, min_length=3, max_length=100)
+    email: str | None = Field(default=None, min_length=3, max_length=150)
     password: str = Field(min_length=6, max_length=128)
-    full_name: str = Field(min_length=1, max_length=150)
-    city: str = Field(min_length=1, max_length=100)
-    platform: Platform
-    average_daily_income: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
-    experience_days: int = Field(ge=0, strict=True)
+    full_name: str | None = Field(default=None, min_length=1, max_length=150)
+    city: str | None = Field(default=None, min_length=1, max_length=100)
+    platform: Platform | None = None
+    average_daily_income: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    experience_days: int | None = Field(default=None, ge=0, strict=True)
 
 
 class UserPublic(BaseModel):
@@ -144,6 +167,11 @@ class UserPublic(BaseModel):
     username: str
     role: UserRole
     worker_id: UUID | None = None
+    full_name: str | None = None
+    email: str | None = None
+    profile_status: ProfileStatus = ProfileStatus.ACCOUNT_CREATED
+    activation_step: int = 1
+    status_reason: str | None = None
     created_at: datetime
 
     @field_validator("created_at")

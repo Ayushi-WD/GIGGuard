@@ -26,6 +26,11 @@ class PolicyOut(BaseModel):
     week_end: date
     premium: Decimal
     risk_score: float
+    risk_part: Decimal | None = None
+    earnings_part: Decimal | None = None
+    hours_part: Decimal | None = None
+    discount_part: Decimal | None = None
+    checkin_id: UUID | None = None
     status: PolicyStatus
 
 

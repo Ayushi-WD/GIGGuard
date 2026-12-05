@@ -50,8 +50,20 @@ class PricingResponse(BaseModel):
 
 
 
+class PriceBreakdownOut(BaseModel):
+    risk_part: Decimal
+    earnings_part: Decimal
+    hours_part: Decimal
+    steady_week_discount: Decimal
+    total: Decimal
+    checked_income: Decimal
+    hours_per_day: Decimal
+    clean_weeks_streak: int
+
+
 class QuoteResponse(BaseModel):
     worker_id: UUID
     risk_score: Decimal
     weekly_premium: Decimal
     pricing_method: str
+    breakdown: PriceBreakdownOut | None = None
