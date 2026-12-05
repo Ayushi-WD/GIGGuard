@@ -4,12 +4,16 @@ Never logs Aadhaar numbers, OTP codes, or personal tokens.
 """
 
 import base64
+import os
 import re
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
-PRIVATE_STORAGE_DIR = Path(__file__).resolve().parents[2] / "private_storage"
+PRIVATE_STORAGE_DIR = Path(
+    os.getenv("PRIVATE_STORAGE_DIR")
+    or (Path(__file__).resolve().parents[2] / "private_storage")
+)
 
 # Verhoeff multiplication, permutation, and inverse tables
 _D = (
