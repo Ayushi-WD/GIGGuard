@@ -1,4 +1,4 @@
-"""Deterministic prototype pricing; no trained ML model is used."""
+"""Deterministic pricing calculation for weekly premium estimates."""
 
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP, localcontext

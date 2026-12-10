@@ -4,6 +4,7 @@ Never logs Aadhaar numbers, OTP codes, or personal tokens.
 """
 
 import base64
+import mimetypes
 import os
 import re
 from datetime import date
@@ -14,6 +15,35 @@ PRIVATE_STORAGE_DIR = Path(
     os.getenv("PRIVATE_STORAGE_DIR")
     or (Path(__file__).resolve().parents[2] / "private_storage")
 )
+
+_SUPABASE_CLIENT_CACHE: dict[tuple[str, str], object] = {}
+
+
+def _supabase_config() -> tuple[str, str, str] | None:
+    url = (os.getenv("SUPABASE_URL") or "").strip()
+    if not url:
+        return None
+    key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY must be set when SUPABASE_URL is configured")
+    bucket = (os.getenv("SUPABASE_STORAGE_BUCKET") or "gigguard-private").strip() or "gigguard-private"
+    return url, key, bucket
+
+
+def _get_supabase_client(url: str, key: str):
+    cache_key = (url, key)
+    client = _SUPABASE_CLIENT_CACHE.get(cache_key)
+    if client is None:
+        from supabase import create_client
+
+        client = create_client(url, key)
+        _SUPABASE_CLIENT_CACHE[cache_key] = client
+    return client
+
+
+def _content_type_for_ext(ext: str) -> str:
+    guessed, _ = mimetypes.guess_type(f"file.{ext}")
+    return guessed or "application/octet-stream"
 
 # Verhoeff multiplication, permutation, and inverse tables
 _D = (
@@ -64,8 +94,9 @@ def calculate_age_years(dob_str: str, today: date | None = None) -> int:
 
 
 def save_private_data_url(category: str, owner_id: str, data_url: str) -> tuple[str, dict]:
-    """Decode a base64 data URL (or raw base64 image) and store it in private_storage.
+    """Decode a base64 data URL (or raw base64 image) and store it in private storage.
 
+    Uses Supabase Storage when SUPABASE_URL is set, otherwise local PRIVATE_STORAGE_DIR.
     Returns (relative_ref, quality_info). Never stores files in git.
     """
     if not data_url or not data_url.strip():
@@ -88,27 +119,35 @@ def save_private_data_url(category: str, owner_id: str, data_url: str) -> tuple[
     except Exception as exc:
         raise ValueError("Could not decode uploaded image") from exc
 
-    if len(raw_bytes) < 32:
-        raise ValueError("Image looks too small or blank. Please try again.")
-
-    target_dir = PRIVATE_STORAGE_DIR / category
-    target_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{owner_id}_{uuid4().hex[:12]}.{ext}"
-    (target_dir / filename).write_bytes(raw_bytes)
-    rel_ref = f"{category}/{filename}"
-    return rel_ref, {"bytes": len(raw_bytes), "quality_ok": True}
+    return save_private_bytes(category, owner_id, raw_bytes, ext=ext)
 
 
 def save_private_bytes(category: str, owner_id: str, raw_bytes: bytes, ext: str = "jpg") -> tuple[str, dict]:
-    """Save raw uploaded bytes into private_storage."""
+    """Save raw uploaded bytes into Supabase Storage (when configured) or local fallback."""
     if len(raw_bytes) < 32:
-        raise ValueError("Uploaded file looks too small or blank.")
+        raise ValueError("Image looks too small or blank. Please try again.")
     safe_ext = re.sub(r"[^a-zA-Z0-9]", "", ext or "jpg")[:6] or "jpg"
-    target_dir = PRIVATE_STORAGE_DIR / category
-    target_dir.mkdir(parents=True, exist_ok=True)
     filename = f"{owner_id}_{uuid4().hex[:12]}.{safe_ext}"
-    (target_dir / filename).write_bytes(raw_bytes)
-    return f"{category}/{filename}", {"bytes": len(raw_bytes), "quality_ok": True}
+    rel_ref = f"{category}/{filename}"
+
+    cfg = _supabase_config()
+    if cfg is not None:
+        url, key, bucket = cfg
+        client = _get_supabase_client(url, key)
+        client.storage.from_(bucket).upload(
+            path=rel_ref,
+            file=raw_bytes,
+            file_options={
+                "content-type": _content_type_for_ext(safe_ext),
+                "upsert": "true",
+            },
+        )
+    else:
+        target_dir = PRIVATE_STORAGE_DIR / category
+        target_dir.mkdir(parents=True, exist_ok=True)
+        (target_dir / filename).write_bytes(raw_bytes)
+
+    return rel_ref, {"bytes": len(raw_bytes), "quality_ok": True}
 
 
 def resolve_private_file(rel_ref: str) -> Path | None:
@@ -120,3 +159,28 @@ def resolve_private_file(rel_ref: str) -> Path | None:
     if root not in candidate.parents or not candidate.is_file():
         return None
     return candidate
+
+
+def download_private_file(rel_ref: str) -> tuple[bytes, str] | None:
+    """Download a private file from Supabase Storage (when configured) or local fallback."""
+    if not rel_ref or ".." in rel_ref:
+        return None
+    ext = rel_ref.rsplit(".", 1)[-1] if "." in rel_ref else "bin"
+    media_type = _content_type_for_ext(ext)
+
+    cfg = _supabase_config()
+    if cfg is not None:
+        url, key, bucket = cfg
+        client = _get_supabase_client(url, key)
+        try:
+            data = client.storage.from_(bucket).download(rel_ref)
+        except Exception:
+            return None
+        if not data:
+            return None
+        return bytes(data), media_type
+
+    resolved = resolve_private_file(rel_ref)
+    if resolved is None:
+        return None
+    return resolved.read_bytes(), media_type

@@ -2,22 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import {
-  ArrowRight,
-  Eye,
-  EyeOff,
-  LoaderCircle,
-  Lock,
-  Mail,
-  Shield,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight, Eye, EyeOff, LoaderCircle, Lock, Mail, ShieldCheck, Sparkles } from "lucide-react";
 
 import { AuthError } from "@/components/auth/auth-error";
 import { TalkToSomeoneButton } from "@/components/talk-to-someone";
 import { Button } from "@/components/ui/button";
-import { ApiError, signupStage1 } from "@/lib/api";
-import { saveAuthUser } from "@/lib/storage";
+import { useAuth } from "@/lib/use-auth";
 
 const inputClass =
   "w-full rounded-2xl border border-ink/15 bg-cream/40 py-3 text-sm font-medium text-ink outline-none transition placeholder:text-muted/60 focus:border-forest focus:bg-paper focus:ring-2 focus:ring-forest/15";
@@ -29,7 +19,9 @@ export function SignupForm({
   onSwitch: () => void;
 }) {
   const router = useRouter();
+  const { register: supabaseRegister, loading: authLoading } = useAuth();
   const [form, setForm] = useState({
+    full_name: "",
     email: "",
     password: "",
   });
@@ -50,29 +42,33 @@ export function SignupForm({
       setError("Please use at least 8 characters for your password.");
       return;
     }
+    if (!form.full_name.trim()) {
+      setError("Please enter your full name.");
+      return;
+    }
 
     setLoading(true);
     try {
-      const res = await signupStage1({
+      const authUser = await supabaseRegister({
         email: emailTrimmed,
         password: form.password,
+        full_name: form.full_name.trim(),
       });
-      saveAuthUser({
-        id: res.user.id,
-        username: res.user.username,
-        role: res.user.role,
-        worker_id: res.user.worker_id,
-        worker: res.worker,
-        token: res.token,
-      });
+
+      if (authUser.emailConfirmationRequired) {
+        setError(
+          "Account created. Please check your email and verify your address before continuing.",
+        );
+        setLoading(false);
+        return;
+      }
+
       router.push("/welcome");
     } catch (caught) {
       setError(
-        caught instanceof ApiError
+        caught instanceof Error
           ? caught.message
-          : caught instanceof Error
-            ? caught.message
-            : "Could not create your account. Want to try again?",
+          : "Could not create your account. Want to try again?",
       );
     } finally {
       setLoading(false);
@@ -93,11 +89,35 @@ export function SignupForm({
             <span>Let&apos;s get you set up. It takes about 2 minutes.</span>
           </div>
           <p className="mt-1 text-muted">
-            Just your email and a password to start. You&apos;ll add your name, work, and identity details in the next step.
+            Create your account with email and password. We&apos;ll send a verification
+            email to confirm your address before you can continue.
           </p>
         </div>
 
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="signup-name"
+              className="block text-xs font-semibold uppercase tracking-wider text-muted"
+            >
+              Full Name
+            </label>
+            <div className="relative mt-2">
+              <input
+                id="signup-name"
+                type="text"
+                required
+                autoComplete="name"
+                value={form.full_name}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, full_name: e.target.value }))
+                }
+                placeholder="Rajesh Kumar"
+                className={`${inputClass} pl-4 pr-4`}
+              />
+            </div>
+          </div>
+
           <div>
             <label
               htmlFor="signup-email"
@@ -116,8 +136,8 @@ export function SignupForm({
                 required
                 autoComplete="email"
                 value={form.email}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, email: event.target.value }))
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, email: e.target.value }))
                 }
                 placeholder="rider@example.com"
                 className={`${inputClass} pl-11 pr-4`}
@@ -144,10 +164,10 @@ export function SignupForm({
                 minLength={8}
                 autoComplete="new-password"
                 value={form.password}
-                onChange={(event) =>
+                onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
-                    password: event.target.value,
+                    password: e.target.value,
                   }))
                 }
                 placeholder="At least 8 characters"
@@ -171,7 +191,7 @@ export function SignupForm({
 
         <div className="mt-4 flex items-center justify-between gap-2 text-xs text-muted">
           <div className="flex items-center gap-2">
-            <Shield className="size-3.5 text-forest" />
+            <ShieldCheck className="size-3.5 text-forest" />
             <span>Your details stay private.</span>
           </div>
           <TalkToSomeoneButton screen="signup" />
@@ -179,10 +199,10 @@ export function SignupForm({
 
         <Button
           type="submit"
-          disabled={loading}
+          disabled={loading || authLoading}
           className="mt-6 w-full justify-center py-3 text-sm shadow-sm"
         >
-          {loading ? (
+          {loading || authLoading ? (
             <>
               <LoaderCircle className="size-4 animate-spin" />
               <span>Creating your account...</span>

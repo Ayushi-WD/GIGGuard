@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_utils import create_token
 from app.database import get_db
-from app.models import Platform, User, Worker
+from app.models import Platform, User, UserRole, Worker
 from app.schemas import AuthResponse, WorkerCreate, WorkerOnboardingRequest, WorkerResponse
 from app.security import get_current_user, require_admin, require_self_or_admin
 
@@ -106,12 +106,32 @@ def register_worker(payload: WorkerCreate, db: DatabaseSession):
 
 
 @router.get("", response_model=list[WorkerResponse], dependencies=[Depends(require_admin)])
-def list_workers(db: DatabaseSession):
+def list_workers(
+    db: DatabaseSession,
+    current_user: User | None = Depends(get_current_user),
+):
+    # Authenticated workers can never list other workers, even if AUTH_ENFORCED=false.
+    if current_user is not None and current_user.role != UserRole.ADMIN:
+        if not current_user.worker_id:
+            return []
+        own = db.get(Worker, current_user.worker_id)
+        return [own] if own else []
     return db.scalars(select(Worker).order_by(Worker.created_at, Worker.id)).all()
 
 
 @router.get("/{worker_id}", response_model=WorkerResponse, dependencies=[Depends(require_self_or_admin)])
-def get_worker(worker_id: UUID, db: DatabaseSession):
+def get_worker(
+    worker_id: UUID,
+    db: DatabaseSession,
+    current_user: User | None = Depends(get_current_user),
+):
+    # Authenticated workers can only view their own profile, even if AUTH_ENFORCED=false.
+    if (
+        current_user is not None
+        and current_user.role != UserRole.ADMIN
+        and current_user.worker_id != worker_id
+    ):
+        raise HTTPException(status_code=403, detail="You can only access your own profile.")
     worker = db.get(Worker, worker_id)
     if worker is None:
         raise HTTPException(status_code=404, detail="Worker not found")

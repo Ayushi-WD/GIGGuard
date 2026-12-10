@@ -12,7 +12,7 @@ import {
 
 import { TalkToSomeoneButton } from "@/components/talk-to-someone";
 import { Button } from "@/components/ui/button";
-import { LanguageToggle, useLang } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
 
 export default function WelcomeTourPage() {
   const router = useRouter();
@@ -48,7 +48,6 @@ export default function WelcomeTourPage() {
           {step + 1} / {screens.length}
         </span>
         <div className="flex items-center gap-2">
-          <LanguageToggle />
           {step < screens.length - 1 && (
             <button
               type="button"

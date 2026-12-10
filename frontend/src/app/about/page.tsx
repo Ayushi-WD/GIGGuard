@@ -64,7 +64,7 @@ const faqs = [
   {
     question: "What types of disruptions are considered?",
     answer:
-      "The project is designed around external disruptions such as heavy rainfall, extreme heat, floods and other severe weather events that can stop deliveries. The current prototype does not read live weather, rainfall or AQI data.",
+      "The project is designed around external disruptions such as heavy rainfall, extreme heat, floods and other severe weather events that can stop deliveries. Live weather and AQI integration requires API keys to be configured.",
   },
   {
     question: "How does risk assessment work?",
@@ -202,7 +202,7 @@ export default function AboutPage() {
         <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
           <div>
             <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-teal-light">
-              Try the prototype
+              Get started
             </p>
             <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em]">
               Start with a worker profile.
@@ -226,9 +226,7 @@ export default function AboutPage() {
 
       <p className="mx-auto mt-6 flex max-w-4xl items-start gap-2 text-xs leading-relaxed text-muted">
         <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-teal" />
-        GIG-Guard is a BTech CSE major project prototype. It is not a licensed
-        insurer. Premiums are estimates only and no policy, payment or payout is
-        real.
+        GIG-Guard helps gig delivery workers estimate disruption risk and weekly premiums. It is not a licensed insurer. Premiums are estimates only and no policy, payment or payout is real.
       </p>
     </div>
   );

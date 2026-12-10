@@ -3,7 +3,7 @@
 /* eslint-disable react-hooks/set-state-in-effect -- Saved estimates live in browser storage and are read after the worker loads. */
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -42,6 +42,7 @@ import {
   type LocationRisk,
   type PolicyRecord,
 } from "@/lib/types";
+import { useAuth } from "@/lib/use-auth";
 import { useWorker } from "@/lib/use-worker";
 
 const steps = [
@@ -92,8 +93,17 @@ const riskStyles: Record<
 
 export default function WorkerDashboardPage() {
   const params = useParams<{ workerId: string }>();
+  const router = useRouter();
   const workerId = params.workerId;
+  const { user, loading: authLoading } = useAuth();
   const { worker, loading, error, reload } = useWorker(workerId);
+
+  useEffect(() => {
+    if (authLoading || !user) return;
+    if (user.role !== "admin" && user.worker_id !== workerId) {
+      router.replace(user.worker_id ? `/dashboard/${user.worker_id}` : "/onboarding");
+    }
+  }, [authLoading, user, workerId, router]);
   const [savedEstimate, setSavedEstimate] = useState<SavedEstimate | null>(
     null,
   );
@@ -326,7 +336,7 @@ export default function WorkerDashboardPage() {
       <section className="mt-5 card-surface p-6 sm:p-8">
         <p className="eyebrow">How GIG-Guard works</p>
         <h2 className="mt-2 text-xl font-semibold tracking-tight text-navy">
-          Four steps, one honest prototype.
+          Four steps from profile to premium.
         </h2>
 
         <ol className="mt-6 grid gap-3 lg:grid-cols-4">
@@ -386,8 +396,8 @@ export default function WorkerDashboardPage() {
       <p className="mt-5 flex items-start gap-2 rounded-2xl border border-line bg-white px-4 py-3 text-xs leading-relaxed text-muted">
         <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-teal" />
         Your weekly premium is an estimate, not proof that an insurance policy
-        has been issued. This prototype does not read live weather or AQI data
-        and does not process payments or payouts.
+        has been issued. Live weather and AQI data require API keys to be configured.
+        Payments and payouts are not processed.
       </p>
     </div>
   );

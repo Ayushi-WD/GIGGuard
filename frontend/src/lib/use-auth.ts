@@ -2,132 +2,127 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { ApiError, loginUser, registerUser, signupUser } from "@/lib/api";
-import { clearAuthUser, getAuthUser, saveAuthUser } from "@/lib/storage";
-import type { AuthUser, LoginCredentials, RegisterPayload, SignUpPayload } from "@/lib/types";
+import { createClient } from "@/lib/supabase";
+import type { AuthUser, LoginCredentials, RegisterPayload, UserRole } from "@/lib/types";
 
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Hydrate auth state from localStorage
-  const syncUser = useCallback(() => {
-    const saved = getAuthUser();
-    setUser(saved);
-    setLoading(false);
+  const supabase = createClient();
+
+  const mapSupabaseUser = useCallback((supabaseUser: {
+    id: string;
+    email?: string | null | undefined;
+    user_metadata?: Record<string, unknown> | null | undefined;
+    access_token: string | null;
+    email_confirmed_at: string | null;
+  }): AuthUser => {
+    const meta = supabaseUser.user_metadata ?? {};
+    const role = (meta.role as UserRole) ?? "worker";
+    return {
+      id: supabaseUser.id,
+      username: supabaseUser.email ?? supabaseUser.id,
+      role,
+      worker_id: (meta.worker_id as string | null) ?? undefined,
+      full_name: (meta.full_name as string | null) ?? undefined,
+      email: supabaseUser.email ?? null,
+      token: supabaseUser.access_token ?? undefined,
+      worker: null,
+    };
   }, []);
 
+  const syncUser = useCallback(async () => {
+    try {
+      const { data } = await supabase.auth.getUser();
+      const supabaseUser = data?.user;
+      if (supabaseUser) {
+        setUser(mapSupabaseUser(supabaseUser as any));
+      } else {
+        setUser(null);
+      }
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase, mapSupabaseUser]);
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     syncUser();
 
-    function handleAuthChange() {
-      syncUser();
-    }
-
-    window.addEventListener("gigguard-auth-change", handleAuthChange);
-    window.addEventListener("storage", handleAuthChange);
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+        if (session?.user) {
+          setUser(mapSupabaseUser(session.user as any));
+        }
+      } else if (event === "SIGNED_OUT") {
+        setUser(null);
+        setLoading(false);
+      }
+    });
 
     return () => {
-      window.removeEventListener("gigguard-auth-change", handleAuthChange);
-      window.removeEventListener("storage", handleAuthChange);
+      authListener.subscription.unsubscribe();
     };
-  }, [syncUser]);
+  }, [supabase, mapSupabaseUser, syncUser]);
 
-  const login = useCallback(async (credentials: LoginCredentials): Promise<AuthUser> => {
-    const trimmedUsername = credentials.username.trim();
-
-    try {
-      const response = await loginUser({
-        username: trimmedUsername,
+  const login = useCallback(
+    async (credentials: LoginCredentials): Promise<AuthUser> => {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: credentials.username,
         password: credentials.password,
       });
 
-      const authUser: AuthUser = {
-        id: response.user.id,
-        username: response.user.username,
-        role: response.user.role,
-        worker_id: response.user.worker_id,
-        full_name:
-          response.worker?.full_name ??
-          (response.user.role === "admin" ? "System Admin" : response.user.username),
-        worker: response.worker,
-        token: response.token,
-      };
-
-      saveAuthUser(authUser);
-      setUser(authUser);
-      return authUser;
-    } catch (caught) {
-      // Offline fallback for default admin if backend is unreachable
-      if (
-        caught instanceof ApiError &&
-        caught.status === 0 &&
-        trimmedUsername.toLowerCase() === "admin" &&
-        credentials.password === "admin123"
-      ) {
-        const fallbackAdmin: AuthUser = {
-          id: "admin-offline-id",
-          username: "admin",
-          role: "admin",
-          full_name: "System Admin",
-          worker_id: null,
-          worker: null,
-          token: "offline_admin_token",
-        };
-        saveAuthUser(fallbackAdmin);
-        setUser(fallbackAdmin);
-        return fallbackAdmin;
+      if (error || !data.user) {
+        throw new Error(error?.message ?? "Invalid email or password.");
       }
-      throw caught;
-    }
-  }, []);
 
-  const register = useCallback(
-    async (payload: RegisterPayload): Promise<AuthUser> => {
-      const response = await registerUser(payload);
-      const authUser: AuthUser = {
-        id: response.user.id,
-        username: response.user.username,
-        role: response.user.role,
-        worker_id: response.user.worker_id,
-        full_name: response.worker?.full_name ?? response.user.username,
-        worker: response.worker,
-        token: response.token,
-      };
+      if (!data.user.email_confirmed_at) {
+        throw new Error(
+          "Please verify your email before logging in. Check your inbox for a confirmation link.",
+        );
+      }
 
-      saveAuthUser(authUser);
-      setUser(authUser);
-      return authUser;
+      setUser(mapSupabaseUser(data.user as any));
+      return mapSupabaseUser(data.user as any);
     },
-    [],
+    [supabase, mapSupabaseUser],
   );
 
-  const signup = useCallback(async (payload: SignUpPayload): Promise<AuthUser> => {
-    try {
-      const response = await signupUser(payload);
-      const authUser: AuthUser = {
-        id: response.user.id,
-        username: response.user.username,
-        role: response.user.role,
-        worker_id: response.user.worker_id,
-        full_name: response.worker?.full_name ?? payload.full_name,
-        worker: response.worker,
-        token: response.token,
-      };
+  const register = useCallback(
+    async (payload: RegisterPayload): Promise<AuthUser & { emailConfirmationRequired: boolean }> => {
+      const { data, error } = await supabase.auth.signUp({
+        email: payload.email,
+        password: payload.password,
+        options: {
+          data: {
+            full_name: payload.full_name,
+            role: "worker",
+          },
+        },
+      });
 
-      saveAuthUser(authUser);
-      setUser(authUser);
-      return authUser;
-    } catch (caught) {
-      throw caught;
-    }
-  }, []);
+      if (error || !data.user) {
+        throw new Error(error?.message ?? "Could not create account.");
+      }
+
+      const emailConfirmationRequired = !data.user.email_confirmed_at;
+
+      setUser(mapSupabaseUser(data.user as any));
+      return {
+        ...mapSupabaseUser(data.user as any),
+        emailConfirmationRequired,
+      };
+    },
+    [supabase, mapSupabaseUser],
+  );
 
   const logout = useCallback(() => {
-    clearAuthUser();
+    supabase.auth.signOut();
     setUser(null);
-  }, []);
+    setLoading(false);
+  }, [supabase]);
 
   return {
     user,
@@ -137,7 +132,7 @@ export function useAuth() {
     isWorker: user?.role === "worker",
     login,
     register,
-    signup,
+    signup: register,
     logout,
   };
 }

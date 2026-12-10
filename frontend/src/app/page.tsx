@@ -131,10 +131,6 @@ export default function LandingPage() {
                 <Check aria-hidden="true" className="size-4 text-teal" />
                 No banking details required
               </span>
-              <span className="inline-flex items-center gap-2">
-                <Check aria-hidden="true" className="size-4 text-teal" />
-                Transparent prototype
-              </span>
             </div>
           </div>
 
@@ -173,7 +169,7 @@ export default function LandingPage() {
                   <span className="pb-2 text-sm text-white/60">/ week</span>
                 </div>
                 <p className="mt-1 text-sm text-white/55">
-                  Capped within the prototype&apos;s ₹49–₹99 range
+                  Estimated weekly premium based on your profile and risk zone.
                 </p>
 
                 <div className="mt-7 grid grid-cols-3 gap-2">

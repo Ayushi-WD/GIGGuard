@@ -1,10 +1,18 @@
-"""Authentication, password hashing and signed token utilities."""
+"""Authentication, password hashing and signed token utilities.
+
+Supports both legacy GIG-Guard tokens and Supabase JWT verification.
+"""
 
 import hashlib
 import hmac
 import os
 import secrets
 import time
+
+try:
+    import jwt  # PyJWT
+except ImportError:  # pragma: no cover
+    jwt = None
 
 TOKEN_TTL_SECONDS = 24 * 60 * 60  # tokens last 24 hours
 DEV_AUTH_SECRET = "dev-only-secret-change-me"
@@ -52,5 +60,30 @@ def decode_token(token: str, now: float | None = None) -> str | None:
         if int(expires) < (now if now is not None else time.time()):
             return None
         return user_id
+    except Exception:
+        return None
+
+
+def verify_supabase_jwt(token: str) -> dict | None:
+    """Verify a Supabase JWT access token and return its payload.
+
+    Requires SUPABASE_JWT_SECRET environment variable (from Supabase Dashboard →
+    Settings → API → JWT Secret). Returns None if verification fails.
+    """
+    if jwt is None:
+        return None
+
+    jwt_secret = os.getenv("SUPABASE_JWT_SECRET")
+    if not jwt_secret:
+        return None
+
+    try:
+        payload = jwt.decode(
+            token,
+            jwt_secret,
+            algorithms=["HS256"],
+            options={"verify_aud": False},
+        )
+        return payload
     except Exception:
         return None

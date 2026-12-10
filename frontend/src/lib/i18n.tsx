@@ -79,31 +79,14 @@ const LangContext = createContext<LangContextValue>({
 });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("en");
+  const lang: Lang = "en";
 
-  useEffect(() => {
-    const id = setTimeout(() => {
-      try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved === "hi" || saved === "en") setLangState(saved);
-      } catch {
-        // ignore storage errors
-      }
-    }, 0);
-    return () => clearTimeout(id);
-  }, []);
-
-  function setLang(next: Lang) {
-    setLangState(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // ignore
-    }
+  function setLang(_next: Lang) {
+    // English-only build; Hindi conversion is disabled.
   }
 
   function t(key: string): string {
-    return TRANSLATIONS[key]?.[lang] ?? TRANSLATIONS[key]?.en ?? key;
+    return TRANSLATIONS[key]?.en ?? key;
   }
 
   return (
@@ -115,34 +98,4 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
 export function useLang() {
   return useContext(LangContext);
-}
-
-export function LanguageToggle() {
-  const { lang, setLang } = useLang();
-  return (
-    <div
-      className="inline-flex items-center rounded-full border border-ink/15 bg-paper p-0.5 text-xs font-semibold"
-      role="group"
-      aria-label="Language"
-    >
-      <button
-        type="button"
-        onClick={() => setLang("en")}
-        className={`rounded-full px-2.5 py-1 transition ${
-          lang === "en" ? "bg-forest text-paper" : "text-muted hover:text-ink"
-        }`}
-      >
-        EN
-      </button>
-      <button
-        type="button"
-        onClick={() => setLang("hi")}
-        className={`rounded-full px-2.5 py-1 transition ${
-          lang === "hi" ? "bg-forest text-paper" : "text-muted hover:text-ink"
-        }`}
-      >
-        हिं
-      </button>
-    </div>
-  );
 }

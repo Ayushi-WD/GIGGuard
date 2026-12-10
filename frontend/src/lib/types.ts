@@ -22,6 +22,7 @@ export type UserRole = "admin" | "worker";
 export interface AuthUser {
   id: string;
   username: string;
+  email: string | null;
   role: UserRole;
   worker_id?: string | null;
   full_name?: string;
@@ -191,6 +192,7 @@ export interface RegisterPayload {
   email: string;
   password: string;
   confirm_password?: string;
+  full_name?: string;
 }
 
 export interface WorkerOnboardingPayload {

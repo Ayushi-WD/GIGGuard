@@ -118,7 +118,7 @@ export function EstimatePanel({
               />
             </div>
             <p className="mt-2 text-[0.68rem] text-white/60">
-              The prototype caps every estimate between ₹49 and ₹99.
+              Estimates typically range between ₹49 and ₹99 per week.
             </p>
           </div>
         </div>
@@ -211,7 +211,7 @@ export function EstimatePanel({
             </li>
             <li>
               <strong className="text-navy">Capped premium:</strong> the raw
-              premium limited to the prototype&apos;s ₹49–₹99 range.
+              premium limited to the ₹49–₹99 range.
             </li>
           </ul>
         </div>

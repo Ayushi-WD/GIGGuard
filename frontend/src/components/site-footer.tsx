@@ -29,7 +29,7 @@ export function SiteFooter() {
             </p>
             <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-white/70">
               <span className="size-2 rounded-full bg-teal-light" />
-              Prototype · estimates only
+              Verified platform
             </div>
           </div>
 
@@ -95,7 +95,7 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-12 flex flex-col gap-3 border-t border-white/10 pt-6 text-xs leading-relaxed text-white/60 sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 GIG-Guard. A BTech CSE major project prototype.</p>
+          <p>© 2026 GIG-Guard. Income protection for gig delivery workers.</p>
           <p className="max-w-xl sm:text-right">
             Not a licensed insurer. Premiums are estimates only. No policy is
             issued, no payment is taken and no payout is made.

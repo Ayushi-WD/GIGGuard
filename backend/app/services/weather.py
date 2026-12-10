@@ -1,4 +1,4 @@
-"""OpenWeatherMap + AQICN fetchers. Any failure falls back to a no-disruption mock."""
+"""OpenWeatherMap + AQICN fetchers for live weather and air quality data."""
 
 import os
 from dataclasses import dataclass
@@ -17,7 +17,7 @@ class Observation:
     rain_mm: float
     temp_c: float
     aqi: int
-    source: str  # "api" | "partial" | "mock"
+    source: str  # "api" | "partial" | "error"
 
 
 def _fetch_weather(city: str) -> tuple[float, float] | None:
@@ -63,7 +63,7 @@ def fetch_observation(city: str) -> Observation:
     elif weather is not None or aqi is not None:
         source = "partial"
     else:
-        source = "mock"
+        source = "error"
     rain, temp = weather if weather is not None else (0.0, 25.0)
     return Observation(city, rain, temp, aqi if aqi is not None else 50, source)
 

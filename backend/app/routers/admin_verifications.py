@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,7 +23,7 @@ from app.models import (
     Worker,
 )
 from app.security import get_current_user, require_admin
-from app.services.identity import resolve_private_file
+from app.services.identity import download_private_file
 
 router = APIRouter(tags=["Admin Verifications"])
 DatabaseSession = Annotated[Session, Depends(get_db)]
@@ -307,8 +307,8 @@ def get_private_file(
         if not allowed:
             raise HTTPException(status_code=403, detail="Access denied")
 
-    resolved = resolve_private_file(rel_ref)
-    if resolved is None:
+    file_data = download_private_file(rel_ref)
+    if file_data is None:
         raise HTTPException(status_code=404, detail="File not found")
 
     if user and user.role == UserRole.ADMIN:
@@ -322,4 +322,5 @@ def get_private_file(
         )
         db.commit()
 
-    return FileResponse(resolved)
+    raw_bytes, media_type = file_data
+    return Response(content=raw_bytes, media_type=media_type)

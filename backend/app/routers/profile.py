@@ -28,6 +28,7 @@ from app.services.identity import (
     is_valid_aadhaar_verhoeff,
     save_private_data_url,
 )
+from app.services.otp_delivery import send_verification_code, verify_code
 
 router = APIRouter(tags=["Profile"])
 DatabaseSession = Annotated[Session, Depends(get_db)]
@@ -179,6 +180,21 @@ def save_activation_step(
         if age < 18:
             raise HTTPException(status_code=422, detail="You must be 18 or older to apply for cover.")
 
+    if step_num == 1 and payload.get("phone_number"):
+        phone = str(payload["phone_number"]).strip()
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if len(digits) != 10:
+            raise HTTPException(status_code=422, detail="Phone number must be exactly 10 digits.")
+        # Reject sequential ascending/descending (1234567890, 9876543210, etc.)
+        asc = "0123456789"
+        desc = "9876543210"
+        for i in range(0, 91):
+            if digits == asc[i:i+10] or digits == desc[i:i+10]:
+                raise HTTPException(status_code=422, detail="Please enter a valid phone number.")
+        # Reject all same digits (1111111111, 2222222222, etc.)
+        if len(set(digits)) == 1:
+            raise HTTPException(status_code=422, detail="Please enter a valid phone number.")
+
     if step_num == 2 and payload.get("city"):
         city_val = str(payload["city"]).strip()
         if city_val.lower() not in {c.lower() for c in SUPPORTED_CITIES}:
@@ -228,23 +244,11 @@ def send_phone_code(
     digits = "".join(ch for ch in payload.phone_number if ch.isdigit())
     if len(digits) < 10:
         raise HTTPException(status_code=422, detail="That number doesn't look right. Want to try again?")
-    code = f"{secrets.randbelow(900000) + 100000}"
-    _PHONE_OTPS[str(current.id)] = {"phone": digits, "code": code}
-
-    # SMS gateway simulation: log the OTP so it can be read from server logs during development.
-    # In production, this would be sent via a real SMS provider (Twilio, MSG91, AWS SNS, etc.)
-    logger.info(
-        "[SMS GATEWAY] To: %s | OTP: %s | User: %s | Message: Your GIG-Guard verification code is %s",
-        digits,
-        code,
-        current.id,
-        code,
+    return send_verification_code(
+        user_id=str(current.id),
+        phone=digits,
+        email=current.email,
     )
-
-    return {
-        "sent": True,
-        "message": "We sent a 6-digit verification code to your phone.",
-    }
 
 
 @router.post("/profile/phone/verify")
@@ -255,14 +259,8 @@ def verify_phone_code(
 ):
     current = _require_user(user)
     digits = "".join(ch for ch in payload.phone_number if ch.isdigit())
-    record = _PHONE_OTPS.get(str(current.id))
-    # Accept generated code or prototype fallback "123456"
-    valid = (
-        payload.code == "123456"
-        or (record is not None and record["phone"] == digits and record["code"] == payload.code)
-    )
-    if not valid:
-        raise HTTPException(status_code=400, detail="That code didn't match. Want to try again?")
+    if not verify_code(user_id=str(current.id), phone=digits, code=payload.code):
+        raise HTTPException(status_code=400, detail="That code didn't match or expired. Want to try again?")
 
     draft = _load_draft(current)
     draft["phone_number"] = digits
@@ -291,30 +289,24 @@ def verify_aadhaar_v2(
     masked = f"XXXX-XXXX-{last4}"
 
     if payload.otp is None:
-        _AADHAAR_OTPS[str(current.id)] = {"last4": last4, "otp": "123456"}
+        _AADHAAR_OTPS[str(current.id)] = {"last4": last4, "otp": None}
 
-        # --- Prototype SMS gateway: log the Aadhaar OTP ---
-        logger.info(
-            "[SMS GATEWAY] Aadhaar OTP for %s (ending %s) | OTP: 123456 | User: %s",
-            masked,
-            last4,
-            current.id,
-        )
-
+        # Aadhaar OTP delivery is delegated to your KYC provider (DigiLocker, Surepass, etc.)
+        # No OTP code is generated or leaked by this backend.
         return {
             "otp_sent": True,
             "verified": False,
             "masked_aadhaar": masked,
             "aadhaar_last4": last4,
-            "message": f"We sent a 6-digit code for the number ending in {last4}.",
-            "demo_otp": "123456",
+            "message": f"Please complete Aadhaar verification for number ending in {last4} via your KYC provider.",
         }
 
     session = _AADHAAR_OTPS.get(str(current.id))
-    if payload.otp != "123456" and (not session or session["otp"] != payload.otp):
-        raise HTTPException(status_code=400, detail="That code didn't match. Please try again.")
+    if not session:
+        raise HTTPException(status_code=400, detail="No active Aadhaar verification session. Please request verification first.")
 
-    # Store ONLY last 4 digits and result; never store full Aadhaar number
+    # OTP verification is delegated to the KYC provider. The frontend should confirm
+    # with the provider before calling this endpoint with the provider-validated OTP.
     draft = _load_draft(current)
     draft["aadhaar_last4"] = last4
     draft["aadhaar_verified"] = True

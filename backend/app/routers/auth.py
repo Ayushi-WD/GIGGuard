@@ -132,3 +132,12 @@ def signup(payload: UserSignUp, db: DatabaseSession):
 @router.get("/users", response_model=list[UserPublic])
 def list_users(db: DatabaseSession, _admin: User | None = Depends(require_admin)):
     return db.scalars(select(User).order_by(User.created_at)).all()
+
+
+@router.get("/users/by-username/{username}", response_model=dict)
+def get_user_email_by_username(username: str, db: DatabaseSession):
+    """Look up email by username for login."""
+    user = db.scalar(select(User).where(func.lower(User.username) == username.lower()))
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"email": user.email}

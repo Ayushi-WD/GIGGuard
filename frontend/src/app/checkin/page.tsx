@@ -23,8 +23,8 @@ import {
   getWorkerCheckins,
   submitWeeklyCheckin,
 } from "@/lib/api";
-import { LanguageToggle, useLang } from "@/lib/i18n";
-import { getAuthUser } from "@/lib/storage";
+import { useLang } from "@/lib/i18n";
+import { useAuth } from "@/lib/use-auth";
 import type { CheckinSubmitResponse } from "@/lib/types";
 
 const inputClass =
@@ -42,6 +42,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export default function WeeklyCheckinPage() {
   const router = useRouter();
   const { t } = useLang();
+  const { user, loading: authLoading } = useAuth();
 
   const [workerId, setWorkerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,16 +72,14 @@ export default function WeeklyCheckinPage() {
   const [coverError, setCoverError] = useState<string | null>(null);
 
   useEffect(() => {
-    const auth = getAuthUser();
-    if (!auth?.token) {
-      router.replace("/login");
+    if (authLoading || !user) {
       return;
     }
-    if (!auth.worker_id) {
+    if (!user.worker_id) {
       router.replace("/onboarding");
       return;
     }
-    const wid = auth.worker_id;
+    const wid = user.worker_id;
     Promise.all([
       getDefaultCheckinWeek().catch(() => null),
       getWorkerCheckins(wid).catch(() => []),
@@ -202,7 +201,6 @@ export default function WeeklyCheckinPage() {
           <p className="mt-1 text-sm text-muted">{t("checkin.subtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <LanguageToggle />
           <TalkToSomeoneButton screen="weekly_checkin" />
         </div>
       </div>

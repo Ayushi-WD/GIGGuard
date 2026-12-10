@@ -325,8 +325,8 @@ export default function PremiumCalculatorPage() {
                 aria-hidden="true"
                 className="mt-0.5 size-3.5 shrink-0 text-teal"
               />
-              The risk score is estimated from the zone you select. This
-              prototype does not read live weather or AQI data.
+              The risk score is estimated from the zone you select. Live
+              weather and AQI data require API keys to be configured.
             </p>
           </form>
         </section>

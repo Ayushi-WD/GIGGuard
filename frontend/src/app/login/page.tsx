@@ -17,16 +17,19 @@ function AuthContent() {
   const redirectPath = searchParams.get("redirect");
 
   const [activeTab, setActiveTab] = useState<"login" | "signup">(initialTab);
-  const { isLoggedIn, isAdmin } = useAuth();
+  const { isLoggedIn, isAdmin, loading: isLoading } = useAuth();
 
   // If already logged in, redirect appropriately
   useEffect(() => {
+    if (isLoading) {
+      return;
+    }
     if (!isLoggedIn) {
       return;
     }
 
     router.push(redirectPath || (isAdmin ? "/admin" : "/dashboard"));
-  }, [isLoggedIn, isAdmin, redirectPath, router]);
+  }, [isLoggedIn, isAdmin, isLoading, redirectPath, router]);
 
   return (
     <div className="page-container py-12 sm:py-16">

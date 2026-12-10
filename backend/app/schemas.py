@@ -124,7 +124,6 @@ class AadhaarOtpResponse(BaseModel):
     success: bool
     reference_id: str
     message: str
-    mock_otp: str
 
 
 class AadhaarVerifyRequest(BaseModel):

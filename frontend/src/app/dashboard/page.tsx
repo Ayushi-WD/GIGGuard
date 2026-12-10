@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import {
   ArrowRight,
   BadgeIndianRupee,
@@ -25,8 +27,20 @@ import { useAuth } from "@/lib/use-auth";
 import { useWorker, useWorkers } from "@/lib/use-worker";
 
 export default function DashboardHubPage() {
-  const { user, isAdmin } = useAuth();
+  const router = useRouter();
+  const { user, isAdmin, loading: authLoading } = useAuth();
   const activeId = user?.worker_id ?? getActiveWorkerId();
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      router.replace("/login");
+      return;
+    }
+    if (!isAdmin) {
+      router.replace(user.worker_id ? `/dashboard/${user.worker_id}` : "/onboarding");
+    }
+  }, [authLoading, user, isAdmin, router]);
 
   // Workers only see their own profile; admins see all.
   const { worker: ownWorker, loading: ownLoading, error: ownError } = useWorker(
@@ -35,7 +49,7 @@ export default function DashboardHubPage() {
   const { workers: allWorkers, loading: allLoading, error: allError, reload } =
     useWorkers();
 
-  const loading = isAdmin ? allLoading : ownLoading;
+  const loading = authLoading || (isAdmin ? allLoading : ownLoading);
   const error = isAdmin ? allError : ownError;
   const workers = isAdmin ? allWorkers : ownWorker ? [ownWorker] : [];
 

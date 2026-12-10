@@ -1,4 +1,4 @@
-import { clearAuthUser, getAuthUser } from "@/lib/storage";
+import { createClient } from "@/lib/supabase";
 import type {
   AdminAnalytics,
   AdminVerificationsResponse,
@@ -109,9 +109,10 @@ async function request<T>(
 ): Promise<T> {
   let response: Response;
 
-  // Retrieve token from saved login in localStorage
-  const authUser = getAuthUser();
-  const token = authUser?.token;
+  // Retrieve token from Supabase session (single source of truth)
+  const supabase = createClient();
+  const { data: session } = await supabase.auth.getSession();
+  const token = session?.session?.access_token;
 
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -149,7 +150,8 @@ async function request<T>(
 
   if (!response.ok) {
     if (response.status === 401) {
-      clearAuthUser();
+      // Sign out from Supabase on 401
+      await supabase.auth.signOut();
       if (
         typeof window !== "undefined" &&
         !window.location.pathname.startsWith("/login")
@@ -221,7 +223,6 @@ export function sendAadhaarOtp(aadhaarNumber: string) {
     success: boolean;
     reference_id: string;
     message: string;
-    mock_otp: string;
   }>("/kyc/aadhaar/send-otp", {
     method: "POST",
     json: { aadhaar_number: aadhaarNumber },
@@ -342,7 +343,7 @@ export function saveActivationStep(
 }
 
 export function sendPhoneOtp(phoneNumber: string) {
-  return request<{ sent: boolean; message: string; demo_code: string }>(
+  return request<{ sent: boolean; message: string }>(
     "/profile/phone/send",
     {
       method: "POST",
@@ -368,7 +369,6 @@ export function verifyAadhaarV2(aadhaarNumber: string, otp?: string) {
     masked_aadhaar: string;
     aadhaar_last4: string;
     message: string;
-    demo_otp?: string;
   }>("/profile/aadhaar/verify", {
     method: "POST",
     json: otp ? { aadhaar_number: aadhaarNumber, otp } : { aadhaar_number: aadhaarNumber },

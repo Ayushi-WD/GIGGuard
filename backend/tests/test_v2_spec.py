@@ -423,3 +423,42 @@ def test_privacy_worker_or_admin_only(ctx, monkeypatch):
     # Deletion request & callback work for authenticated worker
     assert client.post("/profile/deletion-request", headers=h1).status_code == 200
     assert client.post("/support/callback", json={"screen": "home"}, headers=h1).status_code == 200
+
+
+def test_supabase_storage_upload_and_download(monkeypatch, tmp_path):
+    from app.services import identity
+
+    stored: dict[str, bytes] = {}
+
+    class FakeBucket:
+        def upload(self, *, path, file, file_options=None):
+            stored[path] = file
+
+        def download(self, path):
+            return stored[path]
+
+    class FakeStorage:
+        def from_(self, bucket):
+            assert bucket == "gigguard-private"
+            return FakeBucket()
+
+    class FakeClient:
+        storage = FakeStorage()
+
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-key")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "gigguard-private")
+    monkeypatch.setattr(identity, "PRIVATE_STORAGE_DIR", tmp_path / "local_fallback")
+    monkeypatch.setattr(identity, "_get_supabase_client", lambda url, key: FakeClient())
+
+    ref, meta = identity.save_private_data_url("selfies", "user-1", SAMPLE_PNG_DATA_URL)
+    assert ref.startswith("selfies/user-1_")
+    assert meta["quality_ok"] is True
+    assert ref in stored
+    assert not (tmp_path / "local_fallback").exists()  # nothing written locally
+
+    downloaded = identity.download_private_file(ref)
+    assert downloaded is not None
+    raw, media_type = downloaded
+    assert raw == stored[ref]
+    assert media_type == "image/png"

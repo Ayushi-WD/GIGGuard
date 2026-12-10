@@ -19,18 +19,16 @@ import {
 
 import { TalkToSomeoneButton } from "@/components/talk-to-someone";
 import { Button } from "@/components/ui/button";
+import { SelectField } from "@/components/ui/select-field";
 import {
   getProfileStatus,
   saveActivationStep,
-  sendPhoneOtp,
   submitActivationProfile,
   uploadPlatformProofV2,
   uploadSelfieV2,
   verifyAadhaarV2,
-  verifyPhoneOtp,
 } from "@/lib/api";
-import { LanguageToggle } from "@/lib/i18n";
-import { getAuthUser, saveAuthUser } from "@/lib/storage";
+import { useAuth } from "@/lib/use-auth";
 import type { NomineeInput, Platform, ProfileStatus } from "@/lib/types";
 import { OTHER_PLATFORM_LABEL } from "@/lib/types";
 
@@ -57,19 +55,26 @@ const SUPPORTED_CITIES = [
   "Lucknow",
 ];
 
-const PLATFORMS = ["Swiggy", "Zomato", "Zepto"] as const;
+const PLATFORMS = [
+  "Swiggy",
+  "Zomato",
+  "Zepto",
+  "Blinkit",
+  "Uber",
+  "Porter",
+  "Amazon Flex",
+  "Dunzo",
+] as const;
 
 const PLATFORM_CHIPS: Record<string, string> = {
   Swiggy: "bg-orange-500/10 text-orange-700 border-orange-500/20",
   Zomato: "bg-red-500/10 text-red-700 border-red-500/20",
   Zepto: "bg-purple-500/10 text-purple-700 border-purple-500/20",
+  Blinkit: "bg-yellow-500/10 text-yellow-800 border-yellow-500/25",
 };
 
 const inputClass =
   "w-full rounded-2xl border border-ink/15 bg-cream/40 px-4 py-3 text-base font-medium text-ink outline-none transition focus:border-forest focus:bg-paper focus:ring-2 focus:ring-forest/15";
-
-const selectClass =
-  "w-full rounded-2xl border border-ink/15 bg-paper px-4 py-3 text-base font-medium text-ink outline-none appearance-none transition focus:border-forest focus:bg-cream focus:ring-2 focus:ring-forest/15 cursor-pointer bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 fill=%22none%22 viewBox=%220 0 24 24%22 stroke=%22%230e7c72%22><path stroke-linecap=%22round%22 stroke-linejoin=%22round%22 stroke-width=%222%22 d=%22M19 9l-7 7-7-7%22 /></svg>')] bg-no-repeat bg-right-3 center bg-[length:20px_20px]";
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -80,10 +85,38 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function validatePhone(val: string): string | null {
+  const digits = val.replace(/\D/g, "");
+  if (digits.length === 0) return null;
+  if (digits.length !== 10) {
+    return "Phone number must be exactly 10 digits";
+  }
+  // Reject sequential ascending (1234567890, 2345678901, etc.)
+  const asc = "0123456789";
+  const desc = "9876543210";
+  for (let i = 0; i <= 90; i++) {
+    const seq = asc.substring(i, i + 10);
+    if (seq.length === 10 && digits === seq) {
+      return "Please enter a valid phone number";
+    }
+  }
+  for (let i = 0; i <= 90; i++) {
+    const seq = desc.substring(i, i + 10);
+    if (seq.length === 10 && digits === seq) {
+      return "Please enter a valid phone number";
+    }
+  }
+  // Reject all same digits (1111111111, 2222222222, etc.)
+  if (/^(\d)\1{9}$/.test(digits)) {
+    return "Please enter a valid phone number";
+  }
+  return null;
+}
+
 export default function OnboardingPage() {
   const router = useRouter();
+  const { user, isLoggedIn, loading: authLoading } = useAuth();
   const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profileStatus, setProfileStatus] = useState<ProfileStatus>("account_created");
@@ -93,10 +126,7 @@ export default function OnboardingPage() {
   const [fullName, setFullName] = useState("");
   const [dob, setDob] = useState("");
   const [phone, setPhone] = useState("");
-  const [phoneCode, setPhoneCode] = useState("");
-  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
-  const [phoneDemoCode, setPhoneDemoCode] = useState<string | null>(null);
-  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [gender, setGender] = useState("Prefer not to say");
   const [maritalStatus, setMaritalStatus] = useState("Prefer not to say");
@@ -105,6 +135,7 @@ export default function OnboardingPage() {
   const [city, setCity] = useState("Mumbai");
   const [monthsOnPlatform, setMonthsOnPlatform] = useState("6");
   const [platforms, setPlatforms] = useState<string[]>(["Swiggy"]);
+  const [showOtherPlatform, setShowOtherPlatform] = useState(false);
   const [customPlatform, setCustomPlatform] = useState("");
   const [partnerId, setPartnerId] = useState("");
   const [platformProofRef, setPlatformProofRef] = useState<string | null>(null);
@@ -138,9 +169,10 @@ export default function OnboardingPage() {
   const [consentRetention, setConsentRetention] = useState(false);
 
   useEffect(() => {
-    const auth = getAuthUser();
-    if (!auth?.token) {
-      router.replace("/login?tab=signup");
+    if (authLoading || !isLoggedIn || !user) {
+      if (!authLoading && !isLoggedIn) {
+        router.replace("/login?tab=signup");
+      }
       return;
     }
 
@@ -153,7 +185,6 @@ export default function OnboardingPage() {
         if (d.email || res.email) setEmail(String(d.email || res.email || ""));
         if (d.date_of_birth) setDob(String(d.date_of_birth));
         if (d.phone_number) setPhone(String(d.phone_number));
-        if (d.phone_verified) setPhoneVerified(Boolean(d.phone_verified));
         if (d.gender) setGender(String(d.gender));
         if (d.marital_status) setMaritalStatus(String(d.marital_status));
         if (d.city) setCity(String(d.city));
@@ -181,35 +212,8 @@ export default function OnboardingPage() {
         }
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => setSaving(false));
   }, [router]);
-
-  async function handleSendPhoneCode() {
-    setError(null);
-    setSaving(true);
-    try {
-      const res = await sendPhoneOtp(phone);
-      setPhoneOtpSent(true);
-      setPhoneDemoCode(res.demo_code);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send code.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleVerifyPhoneCode() {
-    setError(null);
-    setSaving(true);
-    try {
-      await verifyPhoneOtp(phone, phoneCode);
-      setPhoneVerified(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Code didn't match.");
-    } finally {
-      setSaving(false);
-    }
-  }
 
   async function handleUploadProof(file: File) {
     setError(null);
@@ -297,8 +301,13 @@ export default function OnboardingPage() {
     setSaving(true);
     try {
       if (step === 1) {
-        if (!fullName.trim() || !dob || !phoneVerified) {
-          setError("Please fill your name, date of birth, and verify your phone number.");
+        if (!fullName.trim() || !dob || !phone.trim()) {
+          setError("Please fill your name, date of birth, and phone number.");
+          setSaving(false);
+          return;
+        }
+        if (phoneError) {
+          setError(phoneError);
           setSaving(false);
           return;
         }
@@ -370,10 +379,6 @@ export default function OnboardingPage() {
     try {
       const res = await submitActivationProfile();
       setProfileStatus(res.profile_status);
-      const auth = getAuthUser();
-      if (auth && res.worker_id) {
-        saveAuthUser({ ...auth, worker_id: res.worker_id });
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit your profile.");
     } finally {
@@ -381,7 +386,7 @@ export default function OnboardingPage() {
     }
   }
 
-  if (loading) {
+  if (authLoading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <LoaderCircle className="size-8 animate-spin text-forest" />
@@ -414,7 +419,6 @@ export default function OnboardingPage() {
   }
 
   if (profileStatus === "active") {
-    const auth = getAuthUser();
     return (
       <div className="mx-auto max-w-xl px-4 py-12">
         <div className="rounded-3xl border border-forest/20 bg-paper p-8 text-center shadow-soft">
@@ -427,7 +431,7 @@ export default function OnboardingPage() {
           </p>
           <Button
             type="button"
-            onClick={() => router.push(auth?.worker_id ? "/checkin" : "/dashboard")}
+            onClick={() => router.push(user?.worker_id ? "/checkin" : "/dashboard")}
             className="mt-6 w-full justify-center py-3"
           >
             Go to Weekly Check-in
@@ -446,7 +450,6 @@ export default function OnboardingPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <LanguageToggle />
           <TalkToSomeoneButton screen={`onboarding_step_${step}`} defaultPhone={phone} />
         </div>
       </div>
@@ -498,89 +501,39 @@ export default function OnboardingPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-muted">Phone number</label>
-              <div className="mt-1.5 flex gap-2">
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value);
-                    setPhoneVerified(false);
-                  }}
-                  placeholder="9876543210"
-                  className={inputClass}
-                />
-                <Button type="button" onClick={handleSendPhoneCode} disabled={saving || phoneVerified}>
-                  {phoneVerified ? "Verified" : "Send code"}
-                </Button>
-              </div>
-              {phoneOtpSent && !phoneVerified && (
-                <div className="mt-3 rounded-2xl border border-forest/20 bg-forest/5 p-4 shadow-sm">
-                  <div className="flex items-start gap-3 mb-3">
-                    <div className="mt-0.5 size-5 text-forest">
-                      <PhoneCall className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-ink">Verification code sent</p>
-                      <p className="text-xs text-muted">
-                        We&apos;ve sent a 6-digit code to {phone}. Check your phone or the
-                        server console logs for the code.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 rounded-xl border border-forest/30 bg-paper p-3">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-forest/70">
-                      Code
-                    </span>
-                    <span className="text-sm font-mono font-bold text-forest">
-                      {phoneDemoCode ?? "——— ———"}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-muted">
-                    Enter the code below to verify your phone number.
-                  </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={phoneCode}
-                      onChange={(e) => setPhoneCode(e.target.value)}
-                      placeholder="123456"
-                      className={inputClass}
-                    />
-                    <Button type="button" onClick={handleVerifyPhoneCode} disabled={saving}>
-                      Check
-                    </Button>
-                  </div>
-                </div>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                value={phone}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/\D/g, "");
+                  setPhone(val);
+                  setPhoneError(validatePhone(val));
+                }}
+                placeholder="9876543210"
+                className={inputClass}
+              />
+              {phoneError && (
+                <p className="mt-1 text-xs text-danger">{phoneError}</p>
               )}
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-muted">Gender (optional)</label>
-                <select
+                <label className="block text-xs font-semibold text-muted mb-1.5">Gender (optional)</label>
+                <SelectField
                   value={gender}
-                  onChange={(e) => setGender(e.target.value)}
-                  className={`${selectClass} mt-1.5`}
-                >
-                  <option>Prefer not to say</option>
-                  <option>Male</option>
-                  <option>Female</option>
-                  <option>Other</option>
-                </select>
+                  onChange={setGender}
+                  options={["Prefer not to say", "Male", "Female", "Other"]}
+                />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-muted">Marital status (optional)</label>
-                <select
+                <label className="block text-xs font-semibold text-muted mb-1.5">Marital status (optional)</label>
+                <SelectField
                   value={maritalStatus}
-                  onChange={(e) => setMaritalStatus(e.target.value)}
-                  className={`${selectClass} mt-1.5`}
-                >
-                  <option>Prefer not to say</option>
-                  <option>Single</option>
-                  <option>Married</option>
-                </select>
+                  onChange={setMaritalStatus}
+                  options={["Prefer not to say", "Single", "Married"]}
+                />
               </div>
             </div>
             <p className="text-xs text-muted">
@@ -593,18 +546,12 @@ export default function OnboardingPage() {
           <div className="space-y-4">
             <h1 className="font-display text-xl font-bold text-ink">Your delivery work</h1>
             <div>
-              <label className="block text-xs font-semibold text-muted">City</label>
-              <select
+              <label className="block text-xs font-semibold text-muted mb-1.5">City</label>
+              <SelectField
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className={`${selectClass} mt-1.5`}
-              >
-                {SUPPORTED_CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setCity}
+                options={SUPPORTED_CITIES}
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-muted">Months on the platform</label>
@@ -618,99 +565,108 @@ export default function OnboardingPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-muted">Platform(s)</label>
-              <div className="mt-1.5 space-y-3">
-                {/* Selected platform chips */}
-                <div className="flex flex-wrap gap-2">
-                  {platforms.map((p, idx) => {
-                    const chipColor = PLATFORM_CHIPS[p] ?? "border-ink/15 bg-ink/10 text-ink";
-                    return (
-                      <span
-                        key={idx}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${chipColor}`}
-                      >
-                        {p}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = platforms.filter((_, i) => i !== idx);
-                            setPlatforms(next.length > 0 ? next : ["Swiggy"]);
-                          }}
-                          className="ml-1 p-0.5 text-ink/40 hover:text-danger hover:bg-danger/5 rounded-sm transition"
-                          aria-label={`Remove ${p}`}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
-
-                {/* Add platform dropdown */}
-                <div className="mt-2">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
-                    Add another platform
-                  </label>
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === OTHER_PLATFORM_LABEL) {
-                        setCustomPlatform("");
-                      } else if (val && !platforms.includes(val)) {
-                        setPlatforms([...platforms, val]);
-                      }
-                      e.target.value = "";
-                    }}
-                    className={selectClass}
-                  >
-                    <option value="" disabled>
-                      Choose platform…
-                    </option>
-                    {PLATFORMS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                    <option value={OTHER_PLATFORM_LABEL}>{OTHER_PLATFORM_LABEL}</option>
-                  </select>
-
-                  {/* Custom platform input when "Others" is chosen */}
-                  {customPlatform || (
-                    <>
-                      <div className="mt-2">
-                        <input
-                          type="text"
-                          value={customPlatform}
-                          onChange={(e) => setCustomPlatform(e.target.value.trim())}
-                          placeholder="e.g. Blinkit, Dunzo, Uber"
-                          className={inputClass}
-                        />
-                      </div>
-                      <div className="mt-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            const name = customPlatform.trim();
-                            if (!name) return;
-                            if (platforms.includes(name)) {
-                              setCustomPlatform("");
-                              return;
-                            }
-                            setPlatforms([...platforms, name]);
-                            setCustomPlatform("");
-                          }}
-                          disabled={!customPlatform.trim()}
-                        >
-                          Add platform
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </div>
+              <label className="block text-xs font-semibold text-muted">
+                Platform(s) you deliver for (select all that apply)
+              </label>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {PLATFORMS.map((p) => {
+                  const active = platforms.includes(p);
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => {
+                        if (active) {
+                          if (platforms.length > 1) {
+                            setPlatforms(platforms.filter((item) => item !== p));
+                          }
+                        } else {
+                          setPlatforms([...platforms, p]);
+                        }
+                      }}
+                      className={`rounded-2xl border px-3.5 py-2 text-sm font-semibold transition ${
+                        active
+                          ? "border-forest bg-forest text-paper shadow-xs"
+                          : "border-ink/15 bg-paper text-ink hover:bg-cream"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setShowOtherPlatform((s) => !s)}
+                  className={`rounded-2xl border px-3.5 py-2 text-sm font-semibold transition ${
+                    showOtherPlatform
+                      ? "border-forest bg-forest/10 text-forest"
+                      : "border-dashed border-ink/25 bg-cream/30 text-ink hover:border-forest"
+                  }`}
+                >
+                  + Others
+                </button>
               </div>
+
+              {platforms.some((p) => !PLATFORMS.includes(p as (typeof PLATFORMS)[number])) && (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {platforms
+                    .filter((p) => !PLATFORMS.includes(p as (typeof PLATFORMS)[number]))
+                    .map((p) => {
+                      const chipColor = PLATFORM_CHIPS[p] ?? "border-forest/25 bg-forest/10 text-forest";
+                      return (
+                        <span
+                          key={p}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${chipColor}`}
+                        >
+                          {p}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = platforms.filter((item) => item !== p);
+                              setPlatforms(next.length > 0 ? next : ["Swiggy"]);
+                            }}
+                            className="ml-1 rounded-sm px-1 text-ink/50 hover:text-red-700"
+                            aria-label={`Remove ${p}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      );
+                    })}
+                </div>
+              )}
+
+              {showOtherPlatform && (
+                <div className="mt-3 rounded-2xl border border-ink/10 bg-cream/40 p-3 space-y-2">
+                  <label className="block text-xs font-semibold text-muted">
+                    What other platform do you use?
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={customPlatform}
+                      onChange={(e) => setCustomPlatform(e.target.value)}
+                      placeholder="e.g. BigBasket, Shadowfax, Rapido"
+                      className={inputClass}
+                    />
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        const name = customPlatform.trim();
+                        if (!name) return;
+                        if (!platforms.includes(name)) {
+                          setPlatforms([...platforms, name]);
+                        }
+                        setCustomPlatform("");
+                      }}
+                      disabled={!customPlatform.trim()}
+                    >
+                      <Plus className="size-4" />
+                      <span>Add</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-muted">Partner ID</label>
@@ -774,8 +730,7 @@ export default function OnboardingPage() {
                       <div>
                         <p className="text-sm font-semibold text-ink">Identity check code sent</p>
                         <p className="text-xs text-muted">
-                          Enter the 6-digit code for XXXX-XXXX-{aadhaarLast4}. Prototype code:
-                          <span className="font-mono font-bold text-forest">123456</span>
+                          Enter the 6-digit code for XXXX-XXXX-{aadhaarLast4}.
                         </p>
                       </div>
                     </div>
@@ -785,7 +740,7 @@ export default function OnboardingPage() {
                       maxLength={6}
                       value={aadhaarOtp}
                       onChange={(e) => setAadhaarOtp(e.target.value)}
-                      placeholder="123456"
+                      placeholder="6-digit code"
                       className={inputClass}
                     />
                   </div>
