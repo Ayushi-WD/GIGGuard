@@ -114,11 +114,39 @@ def ensure_schema_migrations(engine) -> None:
         ],
     }
 
-    with engine.begin() as conn:
-        for table, columns in migrations.items():
-            if not inspector.has_table(table):
-                continue
-            existing = {col["name"] for col in inspector.get_columns(table)}
-            for col_name, col_type in columns:
-                if col_name not in existing:
-                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}"))
+    is_postgres = engine.dialect.name == "postgresql"
+
+with engine.begin() as conn:
+    for table, columns in migrations.items():
+        if not inspector.has_table(table):
+            continue
+
+        existing = {
+            col["name"]
+            for col in inspector.get_columns(table)
+        }
+
+        for col_name, col_type in columns:
+            if col_name not in existing:
+
+                if is_postgres:
+                    col_type = col_type.replace(
+                        "DATETIME", "TIMESTAMP WITH TIME ZONE"
+                    )
+                    col_type = col_type.replace(
+                        "BOOLEAN NOT NULL DEFAULT 0",
+                        "BOOLEAN NOT NULL DEFAULT FALSE"
+                    )
+
+                    if col_type == "BIGINT":
+                        col_type = "NUMERIC(12,2)"
+
+                    if col_type == "CHAR(32)":
+                        col_type = "UUID"
+
+                conn.execute(
+                    text(
+                        f"ALTER TABLE {table} "
+                        f"ADD COLUMN {col_name} {col_type}"
+                    )
+                )
