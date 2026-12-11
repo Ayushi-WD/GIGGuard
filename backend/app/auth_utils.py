@@ -65,25 +65,33 @@ def decode_token(token: str, now: float | None = None) -> str | None:
 
 
 def verify_supabase_jwt(token: str) -> dict | None:
-    """Verify a Supabase JWT access token and return its payload.
+    """Validate against the configured project's Auth API (HS256 and asymmetric keys).
 
-    Requires SUPABASE_JWT_SECRET environment variable (from Supabase Dashboard →
-    Settings → API → JWT Secret). Returns None if verification fails.
+    Never trust unverified JWT claims or client-editable role metadata.
     """
-    if jwt is None:
+    import httpx
+    from uuid import UUID
+    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.getenv("SUPABASE_ANON_KEY", "").strip()
+    if not url or not key or jwt is None:
         return None
-
-    jwt_secret = os.getenv("SUPABASE_JWT_SECRET")
-    if not jwt_secret:
-        return None
-
     try:
-        payload = jwt.decode(
-            token,
-            jwt_secret,
-            algorithms=["HS256"],
-            options={"verify_aud": False},
+        header = jwt.get_unverified_header(token)
+        if header.get("alg") not in ("HS256", "ES256", "RS256"):
+            return None
+        response = httpx.get(
+            f"{url}/auth/v1/user",
+            headers={"apikey": key, "Authorization": f"Bearer {token}"},
+            timeout=8.0,
         )
-        return payload
-    except Exception:
+        if response.status_code != 200:
+            return None
+        data = response.json()
+        if data.get("role") != "authenticated" or not data.get("email_confirmed_at"):
+            return None
+        subject = str(UUID(data["id"]))
+        metadata = data.get("user_metadata") or {}
+        return {"sub": subject, "email": data.get("email"),
+                "full_name": str(metadata.get("full_name") or "")[:150] or None}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError, jwt.PyJWTError):
         return None

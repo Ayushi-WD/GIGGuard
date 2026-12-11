@@ -37,14 +37,7 @@ export function LoginForm({
 
     setLoading(true);
     try {
-      const loginInput = isEmail ? input : await resolveEmailFromUsername(input);
-      await login({ username: loginInput, password: form.password });
-
-      const authUser = JSON.parse(
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("gigguard.auth_user") ?? "null"
-          : "null",
-      );
+      const authUser = await login({ username: input, password: form.password });
 
       if (authUser?.role === "admin") {
         router.push(redirectPath || "/admin");
@@ -61,28 +54,6 @@ export function LoginForm({
       );
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function resolveEmailFromUsername(username: string): Promise<string> {
-    try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL}/auth/users/by-username/${encodeURIComponent(username)}`,
-        {
-          method: "GET",
-          headers: { Accept: "application/json" },
-        },
-      );
-      if (res.status === 404) {
-        throw new Error("User not found.");
-      }
-      if (!res.ok) {
-        throw new Error("Failed to look up username.");
-      }
-      const data = await res.json();
-      return data.email;
-    } catch (err) {
-      throw err instanceof Error ? err : new Error("User not found.");
     }
   }
 

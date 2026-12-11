@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   Clock,
   LoaderCircle,
-  PhoneCall,
   Plus,
   ShieldCheck,
   Trash2,
@@ -22,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import {
   getProfileStatus,
+  sendPhoneOtp,
+  verifyPhoneOtp,
   saveActivationStep,
   submitActivationProfile,
   uploadPlatformProofV2,
@@ -126,6 +127,11 @@ export default function OnboardingPage() {
   const [fullName, setFullName] = useState("");
   const [dob, setDob] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneRequired, setPhoneRequired] = useState(true);
+  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [phoneCode, setPhoneCode] = useState("");
+  const [phoneSent, setPhoneSent] = useState(false);
+  const [phoneNotice, setPhoneNotice] = useState("");
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [gender, setGender] = useState("Prefer not to say");
@@ -142,8 +148,6 @@ export default function OnboardingPage() {
 
   // Step 3: Identity (Aadhaar)
   const [aadhaarInput, setAadhaarInput] = useState("");
-  const [aadhaarOtpSent, setAadhaarOtpSent] = useState(false);
-  const [aadhaarOtp, setAadhaarOtp] = useState("");
   const [aadhaarLast4, setAadhaarLast4] = useState<string | null>(null);
   const [aadhaarVerified, setAadhaarVerified] = useState(false);
 
@@ -185,6 +189,8 @@ export default function OnboardingPage() {
         if (d.email || res.email) setEmail(String(d.email || res.email || ""));
         if (d.date_of_birth) setDob(String(d.date_of_birth));
         if (d.phone_number) setPhone(String(d.phone_number));
+        setPhoneVerified(Boolean(d.phone_verified));
+        setPhoneRequired(res.phone_verification_required !== false);
         if (d.gender) setGender(String(d.gender));
         if (d.marital_status) setMaritalStatus(String(d.marital_status));
         if (d.city) setCity(String(d.city));
@@ -198,7 +204,7 @@ export default function OnboardingPage() {
         if (d.partner_id) setPartnerId(String(d.partner_id));
         if (d.platform_proof_ref) setPlatformProofRef(String(d.platform_proof_ref));
         if (d.aadhaar_last4) setAadhaarLast4(String(d.aadhaar_last4));
-        if (d.aadhaar_verified) setAadhaarVerified(Boolean(d.aadhaar_verified));
+        setAadhaarVerified(d.aadhaar_result === "checksum_only" || Boolean(d.aadhaar_verified));
         if (d.selfie_ref) setSelfieRef(String(d.selfie_ref));
         if (Array.isArray(d.nominees) && d.nominees.length > 0) {
           setNominees(d.nominees as NomineeInput[]);
@@ -213,7 +219,7 @@ export default function OnboardingPage() {
       })
       .catch(() => {})
       .finally(() => setSaving(false));
-  }, [router]);
+  }, [router, authLoading, isLoggedIn, user?.id]);
 
   async function handleUploadProof(file: File) {
     setError(null);
@@ -233,14 +239,9 @@ export default function OnboardingPage() {
     setError(null);
     setSaving(true);
     try {
-      const res = await verifyAadhaarV2(
-        aadhaarInput,
-        aadhaarOtpSent ? aadhaarOtp : undefined,
-      );
+      const res = await verifyAadhaarV2(aadhaarInput);
       setAadhaarLast4(res.aadhaar_last4);
-      if (!aadhaarOtpSent) {
-        setAadhaarOtpSent(true);
-      } else if (res.verified) {
+      if (res.check_completed || res.verified) {
         setAadhaarVerified(true);
         setAadhaarInput("");
       }
@@ -311,6 +312,10 @@ export default function OnboardingPage() {
           setSaving(false);
           return;
         }
+        if (phoneRequired && !phoneVerified) {
+          setError("Verify your phone number before continuing.");
+          return;
+        }
         await saveActivationStep(1, {
           full_name: fullName.trim(),
           date_of_birth: dob,
@@ -338,14 +343,14 @@ export default function OnboardingPage() {
           setSaving(false);
           return;
         }
-        await saveActivationStep(3, { aadhaar_verified: true });
+        await saveActivationStep(3, {});
       } else if (step === 4) {
         if (!selfieRef) {
           setError("Please take or upload a clear selfie.");
           setSaving(false);
           return;
         }
-        await saveActivationStep(4, { selfie_verified: true });
+        await saveActivationStep(4, {});
       } else if (step === 5) {
         const shareSum = nominees.reduce((acc, n) => acc + Number(n.share_percentage || 0), 0);
         if (
@@ -509,11 +514,36 @@ export default function OnboardingPage() {
                 onChange={(e) => {
                   const val = e.target.value.replace(/\D/g, "");
                   setPhone(val);
+                  setPhoneVerified(false);
+                  setPhoneSent(false);
+                  setPhoneNotice("");
+                  setPhoneCode("");
                   setPhoneError(validatePhone(val));
                 }}
                 placeholder="9876543210"
                 className={inputClass}
               />
+              {!phoneRequired && <p className="mt-2 text-xs text-muted">Phone verification is optional in this prototype. Unverified numbers require manual review.</p>}
+              <div className="mt-2 flex flex-wrap gap-2 items-center">
+                {phoneVerified ? <span className="text-sm text-forest">Phone verified</span> : <>
+                  <Button type="button" disabled={saving || phone.length !== 10 || Boolean(phoneError)} onClick={async () => {
+                    setSaving(true); setError(null);
+                    try { const result = await sendPhoneOtp(phone); setPhoneSent(true); setPhoneNotice(result.message); }
+                    catch (err) { setError(err instanceof Error ? err.message : "Unable to send code."); }
+                    finally { setSaving(false); }
+                  }}>Send code</Button>
+                  {phoneSent && <>
+                    <input aria-label="Phone verification code" inputMode="numeric" maxLength={6} value={phoneCode} onChange={e => setPhoneCode(e.target.value.replace(/\D/g, ""))} className={inputClass} placeholder="6-digit code" />
+                    <Button type="button" disabled={saving || phoneCode.length !== 6} onClick={async () => {
+                      setSaving(true); setError(null);
+                      try { await verifyPhoneOtp(phone, phoneCode); setPhoneVerified(true); setPhoneNotice(""); }
+                      catch (err) { setError(err instanceof Error ? err.message : "Unable to verify code."); }
+                      finally { setSaving(false); }
+                    }}>Check code</Button>
+                  </>}
+                </>}
+                {phoneNotice && <p className="text-xs text-muted">{phoneNotice}</p>}
+              </div>
               {phoneError && (
                 <p className="mt-1 text-xs text-danger">{phoneError}</p>
               )}
@@ -703,11 +733,11 @@ export default function OnboardingPage() {
           <div className="space-y-4">
             <h1 className="font-display text-xl font-bold text-ink">Identity check</h1>
             <p className="text-sm text-muted">
-              Enter your 12-digit Aadhaar number. We only keep the last 4 digits and the check result — never the full number.
+              For this prototype, use synthetic test data. This checks the number format only, not your actual identity. Only the last four digits and check result are retained.
             </p>
             {aadhaarVerified ? (
               <div className="rounded-2xl border border-forest/25 bg-forest/5 p-4 text-sm text-forest">
-                <p className="font-semibold">Identity check complete</p>
+                <p className="font-semibold">Format check complete — manual review pending</p>
                 <p className="mt-1">Masked number: XXXX-XXXX-{aadhaarLast4}</p>
               </div>
             ) : (
@@ -721,32 +751,8 @@ export default function OnboardingPage() {
                   placeholder="12-digit number"
                   className={inputClass}
                 />
-                {aadhaarOtpSent && (
-                  <div className="space-y-3 rounded-2xl border border-forest/20 bg-forest/5 p-4 shadow-sm">
-                    <div className="flex items-start gap-3">
-                      <div className="mt-0.5 size-5 text-forest">
-                        <PhoneCall className="size-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-ink">Identity check code sent</p>
-                        <p className="text-xs text-muted">
-                          Enter the 6-digit code for XXXX-XXXX-{aadhaarLast4}.
-                        </p>
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={aadhaarOtp}
-                      onChange={(e) => setAadhaarOtp(e.target.value)}
-                      placeholder="6-digit code"
-                      className={inputClass}
-                    />
-                  </div>
-                )}
                 <Button type="button" onClick={handleAadhaarStep} disabled={saving} className="w-full py-3">
-                  {aadhaarOtpSent ? "Verify code" : "Send check code"}
+                  Check format
                 </Button>
               </>
             )}

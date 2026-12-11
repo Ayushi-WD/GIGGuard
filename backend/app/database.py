@@ -1,4 +1,3 @@
-
 """Database configuration and one SQLAlchemy session per request."""
 
 import os
@@ -74,7 +73,6 @@ def get_db(request: Request):
 def ensure_schema_migrations(engine) -> None:
     """Add new V2 columns to existing SQLite/PostgreSQL tables if missing."""
 
-    inspector = inspect(engine)
 
     migrations: dict[str, list[tuple[str, str]]] = {
         "users": [
@@ -145,6 +143,7 @@ def ensure_schema_migrations(engine) -> None:
 
     # Keep the entire migration process inside this function.
     with engine.begin() as conn:
+        inspector = inspect(conn)
 
         for table, columns in migrations.items():
 

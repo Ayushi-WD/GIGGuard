@@ -292,6 +292,7 @@ export interface ProfileStatusResponse {
   status_reason: string | null;
   saved_data: Record<string, unknown>;
   supported_cities: string[];
+  phone_verification_required: boolean;
 }
 
 export interface V2PriceBreakdown {

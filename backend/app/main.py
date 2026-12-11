@@ -61,7 +61,9 @@ def seed_default_admin(session_factory):
 def seed_demo_customer(session_factory):
     """Create a pre-verified demo customer (worker) account for showcasing without registration."""
     demo_username = "demo@gigguard.in"
-    demo_password = os.getenv("DEMO_CUSTOMER_PASSWORD", "demo1234")
+    demo_password = os.getenv("DEMO_CUSTOMER_PASSWORD")
+    if not demo_password:
+        return
 
     with session_factory() as session:
         existing = session.scalar(
@@ -132,7 +134,7 @@ async def lifespan(application: FastAPI):
     Base.metadata.create_all(application.state.engine)
     ensure_schema_migrations(application.state.engine)
     seed_default_admin(application.state.session_factory)
-    if "pytest" not in sys.modules:
+    if "pytest" not in sys.modules and os.getenv("DEMO_CUSTOMER_PASSWORD"):
         seed_demo_customer(application.state.session_factory)
     try:
         yield

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import secrets
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -88,6 +89,10 @@ def _save_draft(user: User, draft: dict[str, Any]) -> None:
     user.activation_data = json.dumps(draft)
 
 
+def phone_verification_required() -> bool:
+    return os.getenv("PHONE_VERIFICATION_REQUIRED", "true").lower() not in ("false", "0", "no")
+
+
 class ProfileStatusOut(BaseModel):
     profile_status: ProfileStatus
     activation_step: int
@@ -98,6 +103,7 @@ class ProfileStatusOut(BaseModel):
     status_reason: str | None = None
     saved_data: dict[str, Any] = Field(default_factory=dict)
     supported_cities: list[str] = Field(default_factory=lambda: SUPPORTED_CITIES)
+    phone_verification_required: bool = Field(default_factory=phone_verification_required)
 
 
 class PhoneSendRequest(BaseModel):
@@ -212,7 +218,20 @@ def save_activation_step(
             raise HTTPException(status_code=422, detail="Shares must add up to 100%.")
 
     # Never store full Aadhaar in draft
-    clean_payload = {k: v for k, v in payload.items() if k != "aadhaar_number"}
+    # Verification state is set only by server-side verification/upload routes.
+    allowed = {
+        1: {"full_name", "date_of_birth", "phone_number", "gender", "marital_status"},
+        2: {"city", "months_on_platform", "platforms", "platform", "partner_id"},
+        3: set(), 4: set(), 5: {"nominees"}, 6: {"consent_accepted"}, 7: set(),
+    }
+    clean_payload = {k: v for k, v in payload.items() if k in allowed[step_num]}
+    if step_num == 1 and "phone_number" in clean_payload:
+        phone = "".join(ch for ch in str(clean_payload["phone_number"]) if ch.isdigit())
+        if draft.get("phone_number") != phone:
+            draft["phone_verified"] = False
+        if phone_verification_required() and not draft.get("phone_verified"):
+            raise HTTPException(status_code=422, detail="Verify your phone number before continuing.")
+        clean_payload["phone_number"] = phone
     draft.update(clean_payload)
     _save_draft(current, draft)
 
@@ -244,11 +263,11 @@ def send_phone_code(
     digits = "".join(ch for ch in payload.phone_number if ch.isdigit())
     if len(digits) < 10:
         raise HTTPException(status_code=422, detail="That number doesn't look right. Want to try again?")
-    return send_verification_code(
-        user_id=str(current.id),
-        phone=digits,
-        email=current.email,
-    )
+    try:
+        # Email delivery does not prove possession of the phone number.
+        return send_verification_code(user_id=str(current.id), phone=digits)
+    except (ValueError, OSError):
+        raise HTTPException(status_code=503, detail="SMS verification is unavailable. Configure a working SMS or WhatsApp provider.")
 
 
 @router.post("/profile/phone/verify")
@@ -288,40 +307,19 @@ def verify_aadhaar_v2(
     last4 = digits[-4:]
     masked = f"XXXX-XXXX-{last4}"
 
-    if payload.otp is None:
-        _AADHAAR_OTPS[str(current.id)] = {"last4": last4, "otp": None}
-
-        # Aadhaar OTP delivery is delegated to your KYC provider (DigiLocker, Surepass, etc.)
-        # No OTP code is generated or leaked by this backend.
-        return {
-            "otp_sent": True,
-            "verified": False,
-            "masked_aadhaar": masked,
-            "aadhaar_last4": last4,
-            "message": f"Please complete Aadhaar verification for number ending in {last4} via your KYC provider.",
-        }
-
-    session = _AADHAAR_OTPS.get(str(current.id))
-    if not session:
-        raise HTTPException(status_code=400, detail="No active Aadhaar verification session. Please request verification first.")
-
-    # OTP verification is delegated to the KYC provider. The frontend should confirm
-    # with the provider before calling this endpoint with the provider-validated OTP.
+    # There is no authorized KYC provider in this project. A checksum is
+    # not identity verification. Record the result for manual review only.
     draft = _load_draft(current)
     draft["aadhaar_last4"] = last4
-    draft["aadhaar_verified"] = True
-    draft["aadhaar_result"] = "verified"
+    draft["aadhaar_verified"] = False
+    draft["aadhaar_result"] = "checksum_only"
     _save_draft(current, draft)
-    db.add(current)
     db.commit()
-
     return {
-        "otp_sent": True,
-        "verified": True,
-        "masked_aadhaar": masked,
-        "aadhaar_last4": last4,
-        "result": "verified",
-        "message": "Identity check complete.",
+        "otp_sent": False, "verified": False, "check_completed": True,
+        "masked_aadhaar": masked, "aadhaar_last4": last4,
+        "result": "checksum_only",
+        "message": "Format check passed; identity is not verified. Manual review required.",
     }
 
 
@@ -404,16 +402,16 @@ def submit_activation_profile(
         missing.append("full name")
     if not dob:
         missing.append("date of birth")
-    if not phone or not draft.get("phone_verified"):
-        missing.append("verified phone number")
+    if not phone or (phone_verification_required() and not draft.get("phone_verified")):
+        missing.append("verified phone number" if phone_verification_required() else "phone number")
     if not city:
         missing.append("city")
     if months is None:
         missing.append("months on platform")
     if not partner_id or not platform_proof_ref:
         missing.append("partner ID and screenshot")
-    if not aadhaar_last4 or not draft.get("aadhaar_verified"):
-        missing.append("identity check")
+    if not aadhaar_last4 or draft.get("aadhaar_result") not in ("checksum_only", "verified"):
+        missing.append("identity format check")
     if not selfie_ref:
         missing.append("selfie")
     if not nominees:
@@ -464,8 +462,8 @@ def submit_activation_profile(
     worker.partner_id = partner_id
     worker.platforms_list = ", ".join(platform_list)
     worker.aadhaar_last4 = str(aadhaar_last4)[-4:]
-    worker.aadhaar_verified = True
-    worker.aadhaar_result = "verified"
+    worker.aadhaar_verified = False
+    worker.aadhaar_result = "checksum_only"
     worker.selfie_ref = selfie_ref
     worker.selfie_verified = True
     worker.platform_proof_ref = platform_proof_ref

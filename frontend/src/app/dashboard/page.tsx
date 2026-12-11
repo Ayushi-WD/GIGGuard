@@ -22,14 +22,13 @@ import {
   PlatformBadge,
 } from "@/components/ui/feedback";
 import { cn, formatExperience, formatINR, initials } from "@/lib/format";
-import { getActiveWorkerId } from "@/lib/storage";
 import { useAuth } from "@/lib/use-auth";
 import { useWorker, useWorkers } from "@/lib/use-worker";
 
 export default function DashboardHubPage() {
   const router = useRouter();
   const { user, isAdmin, loading: authLoading } = useAuth();
-  const activeId = user?.worker_id ?? getActiveWorkerId();
+  const activeId = user?.worker_id;
 
   useEffect(() => {
     if (authLoading) return;
@@ -47,7 +46,7 @@ export default function DashboardHubPage() {
     isAdmin ? null : activeId ?? undefined,
   );
   const { workers: allWorkers, loading: allLoading, error: allError, reload } =
-    useWorkers();
+    useWorkers(Boolean(isAdmin));
 
   const loading = authLoading || (isAdmin ? allLoading : ownLoading);
   const error = isAdmin ? allError : ownError;

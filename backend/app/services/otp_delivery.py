@@ -125,11 +125,16 @@ def send_verification_code(
 
     Tries Twilio SMS -> MSG91 SMS -> SMTP Email. Returns an error if no provider is configured.
     """
+    previous = _OTP_STORE.get(user_id)
+    if previous and time.time() - float(previous.get("created_at", 0)) < 60:
+        raise ValueError("Please wait before requesting another code.")
     code = generate_otp_code()
     _OTP_STORE[user_id] = {
         "phone": phone,
         "code": code,
         "expires_at": time.time() + OTP_TTL_SECONDS,
+        "created_at": time.time(),
+        "attempts": 0,
     }
 
     sms_sent, wa_sent = _send_via_twilio(phone, code)
@@ -143,11 +148,20 @@ def send_verification_code(
             "delivery_mode": mode,
             "message": f"We sent a 6-digit code to your phone via {channels}.",
         }
-    if _send_via_msg91(phone, code):
+    try:
+        msg91_sent = _send_via_msg91(phone, code)
+    except Exception:
+        msg91_sent = False
+    if msg91_sent:
         return {"sent": True, "delivery_mode": "sms_msg91", "message": "We sent a 6-digit code to your phone by SMS."}
-    if email and _send_via_smtp(email, code):
+    try:
+        email_sent = bool(email and _send_via_smtp(email, code))
+    except Exception:
+        email_sent = False
+    if email_sent:
         return {"sent": True, "delivery_mode": "email_smtp", "message": "We sent a 6-digit code to your email."}
 
+    _OTP_STORE.pop(user_id, None)
     raise ValueError(
         "No SMS/Email provider configured. Set TWILIO_ACCOUNT_SID, MSG91_AUTH_KEY, or SMTP_HOST."
     )
@@ -160,7 +174,12 @@ def verify_code(*, user_id: str, phone: str, code: str) -> bool:
         if time.time() > float(record["expires_at"]):
             _OTP_STORE.pop(user_id, None)
             return False
-        if record["phone"] == phone and record["code"] == code:
+        attempts = int(record.get("attempts", 0))
+        if attempts >= 5:
+            _OTP_STORE.pop(user_id, None)
+            return False
+        record["attempts"] = attempts + 1
+        if record["phone"] == phone and secrets.compare_digest(str(record["code"]), code):
             _OTP_STORE.pop(user_id, None)
             return True
     return False

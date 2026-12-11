@@ -61,7 +61,7 @@ export function useWorker(workerId: string | null | undefined) {
   return { worker, loading, error, reload };
 }
 
-export function useWorkers() {
+export function useWorkers(enabled = true) {
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +72,7 @@ export function useWorkers() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) { setWorkers([]); setLoading(false); setError(null); return; }
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -97,7 +98,7 @@ export function useWorkers() {
       });
 
     return () => controller.abort();
-  }, [reloadToken]);
+  }, [reloadToken, enabled]);
 
   return { workers, loading, error, reload };
 }

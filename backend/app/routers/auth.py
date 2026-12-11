@@ -10,7 +10,7 @@ from app.auth_utils import create_token, hash_password, verify_password
 from app.database import get_db
 from app.models import ProfileStatus, User, UserRole, Worker
 from app.schemas import AuthResponse, RegisterRequest, UserLogin, UserPublic, UserSignUp
-from app.security import require_admin
+from app.security import require_admin, get_current_user
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 DatabaseSession = Annotated[Session, Depends(get_db)]
@@ -141,3 +141,9 @@ def get_user_email_by_username(username: str, db: DatabaseSession):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return {"email": user.email}
+
+@router.get("/me", response_model=UserPublic)
+def current_user(user: User | None = Depends(get_current_user)):
+    if user is None:
+        raise HTTPException(status_code=401, detail="Missing or invalid token")
+    return user

@@ -112,7 +112,7 @@ async function request<T>(
   // Retrieve token from Supabase session (single source of truth)
   const supabase = createClient();
   const { data: session } = await supabase.auth.getSession();
-  const token = session?.session?.access_token;
+  const token = session?.session?.access_token ?? (typeof window !== "undefined" ? sessionStorage.getItem("gigguard.legacy_token") : null);
 
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -149,20 +149,6 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      // Sign out from Supabase on 401
-      await supabase.auth.signOut();
-      if (
-        typeof window !== "undefined" &&
-        !window.location.pathname.startsWith("/login")
-      ) {
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = `/login?redirect=${encodeURIComponent(
-          window.location.pathname,
-        )}`;
-      }
-    }
-
     throw new ApiError(extractMessage(body, response.status), response.status, body);
   }
 
@@ -366,6 +352,7 @@ export function verifyAadhaarV2(aadhaarNumber: string, otp?: string) {
   return request<{
     otp_sent: boolean;
     verified: boolean;
+    check_completed?: boolean;
     masked_aadhaar: string;
     aadhaar_last4: string;
     message: string;
@@ -493,4 +480,8 @@ export function decideCheckin(
 
 export function getPrivateFileUrl(ref: string): string {
   return `${API_BASE}/admin/files/${ref}`;
+}
+
+export function getCurrentUser() {
+  return request<import("@/lib/types").AuthUser>("/auth/me");
 }

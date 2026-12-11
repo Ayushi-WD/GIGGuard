@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from app.auth_utils import decode_token, verify_supabase_jwt
 from app.database import get_db
@@ -39,13 +40,20 @@ def get_current_user(
                 if user is None:
                     user = User(
                         id=UUID(supabase_user_id),
-                        username=supabase_payload.get("email", supabase_user_id),
+                        username=supabase_user_id,
                         email=supabase_payload.get("email"),
+                        full_name=supabase_payload.get("full_name"),
                         role=UserRole.WORKER,
                         password_hash="supabase_auth",
                     )
                     db.add(user)
-                    db.commit()
+                    try:
+                        db.commit()
+                    except IntegrityError:
+                        db.rollback()
+                        user = db.get(User, UUID(supabase_user_id))
+                        if user is None:
+                            raise HTTPException(status_code=409, detail="Account provisioning conflict. Contact support.")
                     db.refresh(user)
         else:
             # Fall back to legacy GIG-Guard token
