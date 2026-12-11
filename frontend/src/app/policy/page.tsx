@@ -2,7 +2,7 @@
 
 /* eslint-disable react-hooks/set-state-in-effect -- Hydrating worker policies, claims and payouts after profile loads. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -41,12 +41,47 @@ import type {
   PolicyRecord,
 } from "@/lib/types";
 import { useAuth } from "@/lib/use-auth";
-import { useWorkers } from "@/lib/use-worker";
-
+import { useWorker, useWorkers } from "@/lib/use-worker";
 export default function PolicyClaimsPage() {
   const { user, isLoggedIn, isAdmin, loading: authLoading } = useAuth();
-  const { workers, loading: workersLoading, error: workersError, reload: reloadWorkers } =
-    useWorkers();
+  
+  const {
+    workers: adminWorkers,
+    loading: adminWorkersLoading,
+    error: adminWorkersError,
+    reload: reloadAdminWorkers,
+  } = useWorkers(isAdmin);
+
+  const {
+    worker: ownWorker,
+    loading: ownWorkerLoading,
+    error: ownWorkerError,
+    reload: reloadOwnWorker,
+  } = useWorker(
+    isAdmin ? null : user?.worker_id
+  );
+
+  const workers = useMemo(
+  () => isAdmin
+    ? adminWorkers
+    : ownWorker
+      ? [ownWorker]
+      : [],
+  [isAdmin, adminWorkers, ownWorker]
+);
+
+  const workersLoading = isAdmin
+    ? adminWorkersLoading
+    : ownWorkerLoading;
+
+  const workersError = isAdmin
+    ? adminWorkersError
+    : ownWorkerError;
+
+  const reloadWorkers = isAdmin
+    ? reloadAdminWorkers
+    : reloadOwnWorker;
+
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [policies, setPolicies] = useState<PolicyRecord[]>([]);
