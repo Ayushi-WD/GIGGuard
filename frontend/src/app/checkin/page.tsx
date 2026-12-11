@@ -100,7 +100,7 @@ export default function WeeklyCheckinPage() {
         }
       })
       .finally(() => setLoading(false));
-  }, [router]);
+  }, [router, authLoading, user?.worker_id]);
 
   const handleAnimDone = useCallback(() => {
     setAnimState("idle");
