@@ -121,7 +121,7 @@ export default function LandingPage() {
             <div className="mt-9 grid max-w-lg gap-3 text-sm text-muted sm:grid-cols-2">
               <span className="inline-flex items-center gap-2">
                 <Check aria-hidden="true" className="size-4 text-teal" />
-                Estimated premium ₹49–₹99 / week
+                Estimated premium ₹35–₹110 / week
               </span>
               <span className="inline-flex items-center gap-2">
                 <Check aria-hidden="true" className="size-4 text-teal" />
@@ -164,7 +164,7 @@ export default function LandingPage() {
 
                 <div className="mt-8 flex items-end gap-2">
                   <span className="text-6xl font-semibold tracking-[-0.055em]">
-                    ₹99
+                    ₹110
                   </span>
                   <span className="pb-2 text-sm text-white/60">/ week</span>
                 </div>
@@ -338,7 +338,7 @@ export default function LandingPage() {
           <div className="card-surface p-6">
             <BadgeIndianRupee aria-hidden="true" className="size-5 text-teal" />
             <p className="mt-6 text-3xl font-semibold tracking-tight text-navy">
-              ₹49–₹99
+              ₹35–₹110
             </p>
             <p className="mt-1 text-sm text-muted">Estimated weekly premium range</p>
           </div>

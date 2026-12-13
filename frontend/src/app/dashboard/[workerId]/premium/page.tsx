@@ -178,7 +178,7 @@ export default function PremiumCalculatorPage() {
               Estimate inputs
             </h2>
             <span className="rounded-full bg-teal-light px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-teal-dark">
-              ₹49–₹99 range
+              ₹35–₹110 range
             </span>
           </div>
 

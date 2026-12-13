@@ -59,7 +59,7 @@ const faqs = [
   {
     question: "How is the weekly premium calculated?",
     answer:
-      "The estimate starts with weekly income, then adds a base premium, a risk loading based on the estimated risk score, a location adjustment for your risk zone and an experience adjustment. The result is capped between ₹49 and ₹99 per week. It is an estimate, not a quote or an issued policy.",
+      "The estimate starts with weekly income, then adds a base premium, a risk loading based on the estimated risk score, a location adjustment for your risk zone and an experience adjustment. The result is capped between ₹35 and ₹110 per week. It is an estimate, not a quote or an issued policy.",
   },
   {
     question: "What types of disruptions are considered?",

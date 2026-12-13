@@ -62,7 +62,7 @@ const steps = [
     number: "03",
     title: "Calculate your estimated premium",
     description:
-      "Base premium, risk loading, location and experience adjustments, capped at ₹99.",
+      "Base premium, risk loading, location and experience adjustments, capped between ₹35 and ₹110.",
   },
   {
     number: "04",

@@ -103,8 +103,8 @@ export function EstimatePanel({
 
           <div className="mt-6">
             <div className="flex items-center justify-between text-[0.65rem] text-white/60">
-              <span>₹49</span>
-              <span>₹99</span>
+              <span>₹35</span>
+              <span>₹110</span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
               <div
@@ -112,13 +112,13 @@ export function EstimatePanel({
                 style={{
                   width: `${Math.min(
                     100,
-                    Math.max(4, ((finalPremium - 49) / 50) * 100),
+                    Math.max(4, ((finalPremium - 35) / 75) * 100),
                   )}%`,
                 }}
               />
             </div>
             <p className="mt-2 text-[0.68rem] text-white/60">
-              Estimates typically range between ₹49 and ₹99 per week.
+              Estimates typically range between ₹35 and ₹110 per week.
             </p>
           </div>
         </div>
@@ -211,7 +211,7 @@ export function EstimatePanel({
             </li>
             <li>
               <strong className="text-navy">Capped premium:</strong> the raw
-              premium limited to the ₹49–₹99 range.
+              premium limited to the ₹35–₹110 range.
             </li>
           </ul>
         </div>

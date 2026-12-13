@@ -91,7 +91,7 @@ function extractMessage(body: unknown, status: number): string {
     case 422:
       return (
         messageFromDetail ??
-        "Invalid request. Please ensure values are within valid limits (premium must be between ₹49 and ₹99)."
+        "Invalid request. Please ensure values are within valid limits (premium must be between ₹35 and ₹110)."
       );
     case 429:
       return (
